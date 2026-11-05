@@ -48,6 +48,13 @@ ExecStartPre=/opt/registry/.venv/bin/python -c \
    from app.db import get_conn; \
    print('journal_mode:', get_conn().execute('PRAGMA journal_mode').fetchone()[0])"
 
+# Миграции тоже применяются до старта воркеров, одним процессом. Иначе при
+# первом запуске после обновления оба воркера применяют одну миграцию
+# одновременно, второй падает, и приложение не поднимается (сайт отдаёт 502).
+ExecStartPre=/opt/registry/.venv/bin/python -c \
+  "import sys; sys.path.insert(0,'/opt/registry/backend'); \
+   from app.db import run_migrations; print('миграции:', run_migrations() or 'нет новых')"
+
 ExecStart=/opt/registry/.venv/bin/python -m uvicorn app.main:app \
     --host 127.0.0.1 \
     --port 8000 \

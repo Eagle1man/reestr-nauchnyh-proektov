@@ -167,28 +167,58 @@ def applied_migrations(conn: sqlite3.Connection) -> set[str]:
     return {r["name"] for r in conn.execute("SELECT name FROM schema_migrations")}
 
 
+def _exec_script(conn: sqlite3.Connection, script: str) -> None:
+    """Выполнить скрипт миграции.
+
+    Отдельная функция — точка подмены в тестах: sqlite3.Connection это
+    C-тип, его метод напрямую не подменить.
+    """
+    conn.executescript(script)
+
+
 def run_migrations() -> list[str]:
-    """Применить ещё не применённые миграции в порядке имени файла."""
+    """Применить ещё не применённые миграции в порядке имени файла.
+
+    Устойчиво к одновременному запуску. uvicorn поднимает два воркера, и оба
+    вызывают эту функцию при старте: раньше второй падал с «database is
+    locked» либо на уже созданной таблице, приложение не стартовало вовсе,
+    и сайт отдавал 502. Теперь при блокировке попытка повторяется, а перед
+    повтором список применённых перечитывается — если соседний процесс
+    миграцию уже применил, повторять её не нужно.
+    """
     conn = get_conn()
     done = applied_migrations(conn)
     from datetime import datetime, timezone
+    import time as _time
 
     applied: list[str] = []
     for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
         if path.name in done:
             continue
         script = path.read_text(encoding="utf-8")
-        try:
-            conn.executescript(script)
-            conn.execute(
-                "INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)",
-                (path.name, datetime.now(timezone.utc).isoformat(timespec="seconds")),
-            )
-            conn.commit()
-            applied.append(path.name)
-        except Exception:
-            conn.rollback()
-            raise RuntimeError(f"Миграция {path.name} не применена") from None
+        for attempt in range(20):
+            try:
+                _exec_script(conn, script)
+                conn.execute(
+                    "INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)",
+                    (path.name, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+                )
+                conn.commit()
+                applied.append(path.name)
+                done.add(path.name)
+                break
+            except sqlite3.OperationalError as exc:
+                conn.rollback()
+                # Соседний воркер мог применить эту же миграцию, пока мы ждали.
+                if path.name in applied_migrations(conn):
+                    done.add(path.name)
+                    break
+                if attempt == 19:
+                    raise RuntimeError(f"Миграция {path.name} не применена") from exc
+                _time.sleep(0.2 * (attempt + 1))
+            except Exception:
+                conn.rollback()
+                raise RuntimeError(f"Миграция {path.name} не применена") from None
     return applied
 
 
