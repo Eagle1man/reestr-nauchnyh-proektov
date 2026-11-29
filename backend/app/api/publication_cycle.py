@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from .. import audit
@@ -22,7 +22,7 @@ from ..config import settings
 from ..db import execute, query, query_one, transaction
 from ..domain.taxonomy import ROLE_PRORECTOR, ROLE_SECRETARY, ROLE_SYSADMIN
 from ..services import publication_currency, publication_finance, publication_finance_parser
-from ..services import publication_grants
+from ..services import publication_analytics, publication_grants
 from ..services import publication_journals as journal_catalog
 from ..services import publication_ranking, publication_sources as source_etl
 from ..services import publication_terms
@@ -535,6 +535,35 @@ def grants_kpi(actor: CurrentActor):
         return publication_grants.report(actor)
     except AccessDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
+
+
+@router.get("/reports/analytics")
+def publication_analytics_report(actor: CurrentActor):
+    """M10: аналитика портфеля, compliance, APC и provenance. Только чтение."""
+    publication_analytics.require_view(actor)
+    return publication_analytics.build_report()
+
+
+@router.get("/reports/analytics/export")
+def publication_analytics_export(
+    actor: CurrentActor,
+    format: str = Query(default="csv", pattern="^(csv|xlsx)$"),
+):
+    """M10: выгрузка аналитики CSV/XLSX с записью факта в журнал аудита."""
+    try:
+        bundle = publication_analytics.build_export(actor, format)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    filename = "publication-analytics-" + bundle["as_of"][:10].replace("-", "") + "." + format
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Analytics-Rows": str(bundle["rows"]),
+        "X-Analytics-Total": str(bundle["total"]),
+        "X-Analytics-Truncated": "true" if bundle["truncated"] else "false",
+        "X-Analytics-As-Of": bundle["as_of"],
+    }
+    return Response(content=bundle["content"], media_type=bundle["media_type"],
+                    headers=headers)
 
 
 @router.post("/journals/rank")
