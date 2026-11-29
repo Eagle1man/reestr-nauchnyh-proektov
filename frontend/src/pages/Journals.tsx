@@ -10,14 +10,17 @@ import {
   JournalSearchParams,
   JournalSummary,
   FinanceQuote,
+  PublicationAnalyticsReport,
   RankResponse,
   RequirementSet,
   compliance,
+  download,
   journals,
+  publicationReports,
 } from '../api';
 import { useAuth } from '../auth';
 import { Alert, Badge, Empty, ErrorAlert, Field, Spinner, Tabs } from '../components/ui';
-import { fmtDate } from '../format';
+import { fmtDate, fmtDateTime } from '../format';
 
 const STATUS_TITLES: Record<string, string> = {
   confirmed: 'подтверждено ≥2 источниками',
@@ -35,6 +38,17 @@ const BADGE_TITLES: Record<string, string> = {
   conflict: 'Конфликт источников', stale: 'Есть устаревшие данные',
   indexing_confirmed_2_sources: 'Индексация подтверждена ≥2 источниками',
   indexing_single_source: 'Индексация только из 1 источника', risk_signals: 'Есть риск-сигналы',
+};
+
+const APC_REASON_TITLES: Record<string, string> = {
+  apc_conversion_unavailable: 'нет ставки APC или курса',
+  missing_rate: 'нет курса валюты',
+  stale_rate: 'устаревший курс',
+  conflict_rate: 'конфликт курсов',
+  unsupported_currency: 'валюта не поддерживается',
+  manual_discount_condition: 'ручное условие waiver/agreement',
+  grant_not_found: 'грант не найден или архивирован',
+  journal_not_found: 'журнал не найден',
 };
 
 function safeHref(url: string | null | undefined): string | undefined {
@@ -130,6 +144,8 @@ function IndexingTable({ items }: { items: JournalIndexingCell[] }) {
 }
 
 export default function JournalsPage() {
+  const { hasRole } = useAuth();
+  const canViewAnalytics = hasRole('secretary', 'prorector', 'rector', 'council', 'sysadmin');
   const [tab, setTab] = useState('search');
   const [filters, setFilters] = useState<JournalFilters | null>(null);
   const [items, setItems] = useState<JournalSummary[]>([]);
@@ -137,6 +153,9 @@ export default function JournalsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
+  const [analytics, setAnalytics] = useState<PublicationAnalyticsReport | null>(null);
+  const [analyticsError, setAnalyticsError] = useState<unknown>(null);
+  const [analyticsBusy, setAnalyticsBusy] = useState<'csv' | 'xlsx' | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [comparison, setComparison] = useState<JournalComparison | null>(null);
@@ -164,6 +183,26 @@ export default function JournalsPage() {
     void journals.filters().then(setFilters).catch(setError);
     void search();
   }, [search]);
+
+  useEffect(() => {
+    if (!canViewAnalytics) return;
+    void publicationReports.analytics().then(setAnalytics).catch(setAnalyticsError);
+  }, [canViewAnalytics]);
+
+  async function exportAnalytics(format: 'csv' | 'xlsx') {
+    setAnalyticsBusy(format);
+    setAnalyticsError(null);
+    try {
+      await download(
+        `/api/publication-cycle/reports/analytics/export?format=${format}`,
+        `publication-analytics.${format}`,
+      );
+    } catch (err) {
+      setAnalyticsError(err);
+    } finally {
+      setAnalyticsBusy(null);
+    }
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -224,6 +263,66 @@ export default function JournalsPage() {
       </Alert>
       {notice && <Alert kind="warn">{notice}</Alert>}
       <ErrorAlert error={error} />
+      {canViewAnalytics && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            gap: 8, flexWrap: 'wrap' }}>
+            <h2 className="card__title" style={{ margin: 0 }}>Аналитика публикаций</h2>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn--secondary btn--sm" type="button"
+                disabled={!!analyticsBusy}
+                onClick={() => void exportAnalytics('csv')}>
+                {analyticsBusy === 'csv' ? 'Готовим CSV…' : 'Выгрузить CSV'}
+              </button>
+              <button className="btn btn--secondary btn--sm" type="button"
+                disabled={!!analyticsBusy}
+                onClick={() => void exportAnalytics('xlsx')}>
+                {analyticsBusy === 'xlsx' ? 'Готовим XLSX…' : 'Выгрузить XLSX'}
+              </button>
+            </div>
+          </div>
+          {analyticsError ? <ErrorAlert error={analyticsError} /> : null}
+          {!analytics && !analyticsError && <Spinner text="Загрузка аналитики публикаций…" />}
+          {analytics && (
+            <>
+              <div className="grid grid--4">
+                <div className="stat">
+                  <strong>{analytics.total_manuscripts.toLocaleString('ru-RU')}</strong>
+                  <span>рукописей всего</span>
+                </div>
+                <div className="stat">
+                  <strong>{analytics.compliance.passed.toLocaleString('ru-RU')}</strong>
+                  <span>прошли compliance
+                    {analytics.compliance.ready_share_of_total != null
+                      ? ` (${Math.round(analytics.compliance.ready_share_of_total * 100)}%)`
+                      : ''}
+                  </span>
+                </div>
+                <div className="stat">
+                  <strong>{analytics.apc.total_net_rub.toLocaleString('ru-RU')}</strong>
+                  <span>APC оценено, RUB</span>
+                </div>
+                <div className="stat">
+                  <strong>{analytics.provenance.claims_backed_indexing.toLocaleString('ru-RU')}</strong>
+                  <span>индексаций с claims</span>
+                </div>
+              </div>
+              <p className="small muted">
+                На {fmtDateTime(analytics.as_of)}. Без отчёта compliance:{' '}
+                {analytics.compliance.no_report}. APC неизвестно:{' '}
+                {analytics.apc.unknown}
+                {Object.keys(analytics.apc.reasons).length > 0 && (
+                  <> ({Object.entries(analytics.apc.reasons)
+                    .map(([key, count]) => `${APC_REASON_TITLES[key] ?? key} — ${count}`)
+                    .join('; ')})</>
+                )}
+                . С DOI: {analytics.provenance.with_doi}, с журналом: {analytics.provenance.with_journal},
+                с версией: {analytics.provenance.with_version}. {analytics.note}
+              </p>
+            </>
+          )}
+        </div>
+      )}
       <Tabs tabs={[{ key: 'search', label: 'Поиск и фильтры' }, { key: 'compare', label: 'Сравнение' }]}
         active={tab} onChange={setTab} />
 

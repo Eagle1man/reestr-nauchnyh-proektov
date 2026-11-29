@@ -1117,8 +1117,52 @@ export const compliance = {
     `/api/publication-cycle/compliance/reports/${encodeURIComponent(id)}`),
 };
 
+export interface PublicationAnalyticsBucket {
+  count: number;
+  published: number;
+  title?: string | null;
+}
+
+export interface PublicationAnalyticsReport {
+  as_of: string;
+  total_manuscripts: number;
+  published: number;
+  indexed: number;
+  by_status: { status: string; title: string; count: number; published: number }[];
+  by_journal: (PublicationAnalyticsBucket & { journal_id: string | null;
+    journal_title?: string | null })[];
+  by_year: { year: string; count: number; published: number }[];
+  by_grant: (PublicationAnalyticsBucket & { grant_id: string | null;
+    funder?: string | null })[];
+  by_project: (PublicationAnalyticsBucket & { project_id: string | null;
+    code?: string | null })[];
+  compliance: {
+    latest_reports: number; no_report: number; passed: number; failed: number;
+    manual_review: number; blockers: number; warnings: number; infos: number;
+    ready_share_of_total: number | null; ready_share_of_reported: number | null;
+    by_status: { status: string; title: string; count: number }[];
+  };
+  apc: {
+    currency: string; with_journal: number; priced: number; unknown: number;
+    total_net_rub: number; reasons: Record<string, number>;
+    by_decision: Record<string, number>; note: string;
+  };
+  provenance: {
+    total: number; with_doi: number; with_journal: number; with_version: number;
+    indexed: number; indexed_with_evidence: number; claims_backed_indexing: number;
+  };
+  data_quality: {
+    manuscripts: number; missing_journal: number; missing_grant: number;
+    missing_project: number; missing_doi: number; missing_version: number;
+    no_compliance_report: number; apc_unpriced: number;
+  };
+  denominators: Record<string, string>;
+  note: string;
+}
+
 export const publicationReports = {
   grantsKpi: () => api<GrantsKpiReport>('/api/publication-cycle/reports/grants-kpi'),
+  analytics: () => api<PublicationAnalyticsReport>('/api/publication-cycle/reports/analytics'),
 };
 
 export const journals = {
