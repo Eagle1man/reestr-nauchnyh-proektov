@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import errors
+from .access import AccessDenied
 from .config import BASE_DIR, settings
 
 logger = logging.getLogger("registry")
@@ -37,6 +39,10 @@ async def lifespan(app: FastAPI):
     applied = run_migrations()
     if applied:
         logger.info("Применены миграции: %s", ", ".join(applied))
+    from .services.publication_journals import ensure_catalog
+    catalog_count = ensure_catalog()
+    if catalog_count:
+        logger.info("Построена проекция каталога журналов: %d", catalog_count)
     purged = purge_expired_sessions()
     if purged:
         logger.info("Удалено истёкших сессий: %d", purged)
@@ -75,20 +81,62 @@ app.add_middleware(
 #  Обработка ошибок
 # ---------------------------------------------------------------------------
 
+#: Сообщения Pydantic приходят по-английски. Пользователь видит их в интерфейсе,
+#: поэтому переводим типовые случаи на сервере: иначе одно и то же поле
+#: объясняется по-разному в браузере и в выгрузке обращений.
+_VALIDATION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Field required$"), "обязательное поле"),
+    (re.compile(r"^String should have at least (\d+) characters?$"),
+     "не короче {0} символов"),
+    (re.compile(r"^String should have at most (\d+) characters?$"),
+     "не длиннее {0} символов"),
+    (re.compile(r"^Input should be a valid boolean$"), "должно быть «да» или «нет»"),
+    (re.compile(r"^Input should be a valid integer$"), "должно быть целым числом"),
+    (re.compile(r"^Input should be a valid string$"), "должно быть текстом"),
+    (re.compile(r"^Input should be a valid date"), "должно быть датой"),
+    (re.compile(r"^String should match pattern"), "недопустимое значение"),
+)
+
+
+def _validation_reason(message: str) -> str:
+    for pattern, template in _VALIDATION_PATTERNS:
+        match = pattern.match(message)
+        if match:
+            return template.format(*match.groups())
+    return message
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_handler(request: Request, exc: RequestValidationError):
     """Ошибка указывает поле и способ исправления (п.10.2 п.6)."""
     problems = []
     for err in exc.errors():
         location = [str(p) for p in err.get("loc", []) if p not in ("body", "query", "path")]
+        message = _validation_reason(err.get("msg", "некорректное значение"))
         problems.append({
             "field": ".".join(location) or "запрос",
-            "message": err.get("msg", "некорректное значение"),
+            # reason — то же, что message: единый ключ для клиента и отчётов.
+            "reason": message,
+            "message": message,
             "type": err.get("type"),
         })
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"error": "Проверка входных данных не пройдена", "problems": problems},
+    )
+
+
+@app.exception_handler(AccessDenied)
+async def access_denied_handler(request: Request, exc: AccessDenied):
+    """Отказ в правах — это 403, а не внутренняя ошибка 500.
+
+    До этого обработчика AccessDenied из проверок прав попадал в общий
+    перехватчик Exception и пользователь видел «Внутренняя ошибка сервера»
+    вместо объяснения, какая роль нужна.
+    """
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN,
+        content={"error": str(exc), "required_roles": exc.required},
     )
 
 
@@ -124,11 +172,14 @@ async def unhandled_handler(request: Request, exc: Exception):
 
 def _include_routers() -> None:
     from .api import (
-        admin, analytics, audit_api, auth, education, programs, projects,
-        public_api, results, review, transfer, work,
+        admin, analytics, audit_api, auth, education, feedback, grants, programs,
+        projects, public_api, publication_compliance, publication_cycle, publication_lifecycle,
+        results, review, science, transfer, work,
     )
     for module in (auth, programs, projects, work, review, results, education,
-                   analytics, transfer, public_api, admin, audit_api):
+                   analytics, transfer, public_api, science, feedback, admin,
+                   audit_api, grants, publication_cycle, publication_lifecycle,
+                   publication_compliance):
         app.include_router(module.router)
 
 
@@ -164,6 +215,12 @@ def field_dictionary():
 
 FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
 
+#: index.html ссылается на конкретную сборку. Если браузер закеширует старый
+#: index, после выкладки он попросит удалённый файл сборки и покажет пустой
+#: экран или бесконечную загрузку. Сами файлы сборки хешированы и кешируются,
+#: а точку входа запрещаем кешировать.
+INDEX_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
 if FRONTEND_DIST.exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"),
               name="assets")
@@ -171,7 +228,7 @@ if FRONTEND_DIST.exists():
     @app.get("/public", include_in_schema=False)
     @app.get("/", include_in_schema=False)
     def spa_root():
-        return FileResponse(FRONTEND_DIST / "index.html")
+        return FileResponse(FRONTEND_DIST / "index.html", headers=INDEX_HEADERS)
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_catchall(full_path: str):
@@ -179,10 +236,13 @@ if FRONTEND_DIST.exists():
         if full_path.startswith("api/"):
             return JSONResponse(status_code=404,
                                 content={"error": "Неизвестный метод API"})
-        candidate = FRONTEND_DIST / full_path
+        root = FRONTEND_DIST.resolve()
+        candidate = (root / full_path).resolve()
+        if root != candidate and root not in candidate.parents:
+            return JSONResponse(status_code=404, content={"error": "Недопустимый путь"})
         if full_path and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST / "index.html")
+            return FileResponse(candidate, headers=INDEX_HEADERS)
+        return FileResponse(root / "index.html", headers=INDEX_HEADERS)
 else:
     @app.get("/", include_in_schema=False)
     def no_frontend():

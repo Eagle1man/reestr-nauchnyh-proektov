@@ -67,6 +67,7 @@ def test_ps02_visibility_by_role_and_relation(api, make_project, users):
     mine = make_project(leader_person_id=users["leader1"].person_id,
                         title="Проект руководителя первого")
     theirs = make_project(leader_person_id=users["leader2"].person_id,
+                          created_by=users["leader2"].id,
                           title="Проект руководителя второго")
 
     leader_view = api.get("/api/projects", login="leader1").json()
@@ -549,6 +550,7 @@ def test_ps14_search_and_filters_respect_rights(api, make_project, users, progra
     first = make_project(leader_person_id=users["leader1"].person_id,
                          title="Адаптивные методы управления качеством услуг")
     second = make_project(leader_person_id=users["leader2"].person_id,
+                          created_by=users["leader2"].id,
                           title="Оценка влияния цифровых сервисов на доступность",
                           risk_level="yellow", status="ST-07")
 

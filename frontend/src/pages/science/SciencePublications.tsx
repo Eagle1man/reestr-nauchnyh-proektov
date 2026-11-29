@@ -83,12 +83,12 @@ export default function SciencePublicationsPage() {
       </p>
 
       <Alert kind="info">
-        <strong>Демонстрационных работ: {stats.demo_total}, из них с решениями по
-        тематике — {stats.demo_with_decisions}</strong> (подтверждены, изменены
-        экспертом, ожидают). Они взяты не как публикации, а чтобы было видно, как
-        работает тематическая оценка: у реальных работ ({stats.real_total}) нет
-        аннотаций, поэтому их оценка остаётся «Недостаточно данных» (T-02). На
-        карточках таких работ стоит та же пометка.
+        <strong>Реальных работ: {stats.real_total}.</strong> Загружен официальный
+        XML-экспорт SIO организации 3516. Аннотации доступны у{' '}
+        {stats.real_total - stats.real_without_abstract} работ; без аннотации —{' '}
+        {stats.real_without_abstract}. Тематическую оценку выполняют эксперты.
+        Демонстрационных работ: {stats.demo_total}, из них с решениями по
+        тематике — {stats.demo_with_decisions}.
       </Alert>
 
       {(data.excluded_duplicates?.length ?? 0) > 0 && (

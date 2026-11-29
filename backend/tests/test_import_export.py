@@ -527,6 +527,7 @@ def test_export_respects_user_rights(api, make_project, users):
     mine = make_project(leader_person_id=users["leader1"].person_id,
                         title="Проект руководителя первого")
     theirs = make_project(leader_person_id=users["leader2"].person_id,
+                          created_by=users["leader2"].id,
                           title="Проект руководителя второго")
 
     mine_export = api.get("/api/export/projects", login="leader1",

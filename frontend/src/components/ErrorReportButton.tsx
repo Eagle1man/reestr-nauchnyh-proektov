@@ -1,21 +1,33 @@
 /**
- * Кнопка «Сообщить об ошибке» и форма отчёта для разработчика.
+ * Кнопка «Сообщить разработчику»: ошибка, предложение или вопрос.
  *
- * Отчёт собирается на машине пользователя и уходит только по его команде:
- * копированием в буфер, письмом или задачей в репозитории. Никуда ничего
- * не отправляется молча — человек видит текст и сам решает, что с ним
- * делать. Это осознанно: система работает с данными вуза, и автономная
- * отправка была бы утечкой (SEC-05).
+ * Отчёт собирается на машине пользователя. Его можно:
+ *   * сохранить в системе — он ляжет в feedback_reports на сервере вуза и
+ *     будет доступен администратору (наружу ничего не уходит);
+ *   * скопировать, отправить письмом или создать задачу.
+ *
+ * Молча ничего не отправляется: человек видит текст и сам выбирает способ.
+ * Это осознанно — система работает с данными вуза (SEC-05).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useAuth } from '../auth';
 import {
   buildReport, clearErrors, mailtoLink, recentErrors, subscribe,
 } from '../errors';
 
+type FeedbackKind = 'error' | 'idea' | 'question' | 'other';
+
 interface ServerErrors {
   server?: { total_in_window: number; by_kind: Record<string, number> };
   recent_errors?: { at: string; kind: string; message: string; reference?: string; path?: string }[];
+}
+
+interface FeedbackCreated {
+  ok: boolean;
+  id: string;
+  created_at: string;
+  status: string;
 }
 
 function currentLogin(): string | null {
@@ -40,13 +52,26 @@ function prettyServerErrors(data?: ServerErrors): string | undefined {
   return rows.join('\n');
 }
 
+const KIND_OPTIONS: { value: FeedbackKind; label: string }[] = [
+  { value: 'error', label: 'Ошибка: что-то не работает' },
+  { value: 'idea', label: 'Предложение: что улучшить' },
+  { value: 'question', label: 'Вопрос по работе системы' },
+  { value: 'other', label: 'Другое' },
+];
+
 export default function ErrorReportButton() {
+  const { user } = useAuth();
+  const authenticated = !!user;
   const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<FeedbackKind>('error');
   const [note, setNote] = useState('');
   const [report, setReport] = useState('');
   const [copied, setCopied] = useState(false);
   const [server, setServer] = useState<ServerErrors | undefined>();
   const [count, setCount] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [sentId, setSentId] = useState<string | null>(null);
+  const [sendError, setSendError] = useState('');
 
   const refreshCount = useCallback(() => {
     setCount(recentErrors().length);
@@ -67,25 +92,33 @@ export default function ErrorReportButton() {
     }
   }, []);
 
+  const reportText = useCallback(() => buildReport({
+    login: currentLogin(),
+    baseUrl: window.location.origin,
+    extra: note.trim() || undefined,
+    serverErrors: prettyServerErrors(server),
+    kind,
+  }), [note, server, kind]);
+
   const build = useCallback(() => {
-    setReport(buildReport({
-      login: currentLogin(),
-      baseUrl: window.location.origin,
-      extra: note.trim() || undefined,
-      serverErrors: prettyServerErrors(server),
-    }));
-  }, [note, server]);
+    setReport(reportText());
+  }, [reportText]);
 
   useEffect(() => {
     if (!open) return;
     void loadServerErrors();
+  }, [open, loadServerErrors]);
+
+  useEffect(() => {
+    if (!open) return;
     build();
-  }, [open, loadServerErrors, build]);
+  }, [open, build]);
 
   const copy = async () => {
-    build();
+    const text = reportText();
+    setReport(text);
     try {
-      await navigator.clipboard.writeText(report);
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2500);
     } catch {
@@ -96,15 +129,46 @@ export default function ErrorReportButton() {
   };
 
   const openMail = () => {
-    build();
-    window.location.href = mailtoLink(report);
+    window.location.href = mailtoLink(reportText());
   };
 
   const issueLink = () => {
+    const text = reportText();
+    const subject = (recentErrors()[0]?.message ?? note) || 'реестр';
     const url = 'https://github.com/Eagle1man/reestr-demo/issues/new'
-      + `?title=${encodeURIComponent('Ошибка: ' + (recentErrors()[0]?.message ?? 'жалоба пользователя'))}`
-      + `&body=${encodeURIComponent(report)}`;
+      + `?title=${encodeURIComponent('Обращение: ' + subject)}`
+      + `&body=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener');
+  };
+
+  const sendToSystem = async () => {
+    const text = reportText();
+    setReport(text);
+    if (!note.trim()) {
+      setSendError('Опишите, что произошло или что предлагаете.');
+      return;
+    }
+    setSending(true);
+    setSendError('');
+    try {
+      const result = await api<FeedbackCreated>('/api/feedback', {
+        method: 'POST',
+        body: {
+          kind,
+          note: note.trim(),
+          report_text: text,
+          page_url: window.location.href,
+          user_agent: navigator.userAgent,
+          client_errors: recentErrors(),
+          server_errors: prettyServerErrors(server) ?? null,
+        },
+      });
+      setSentId(result.id);
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Не удалось отправить обращение');
+    } finally {
+      setSending(false);
+    }
   };
 
   const clearAll = async () => {
@@ -112,6 +176,8 @@ export default function ErrorReportButton() {
     refreshCount();
     setNote('');
     setServer(undefined);
+    setSentId(null);
+    setSendError('');
     build();
     try {
       await api('/api/admin/diagnostics/clear', { method: 'POST' });
@@ -126,30 +192,48 @@ export default function ErrorReportButton() {
         type="button"
         className="report-fab"
         onClick={() => setOpen(true)}
-        title="Сообщить разработчику об ошибке"
+        title="Сообщить разработчику: ошибка или предложение"
       >
-        {count > 0 ? `Ошибки: ${count}` : 'Сообщить об ошибке'}
+        {count > 0 ? `Ошибки: ${count}` : 'Ошибка / предложение'}
       </button>
 
       {open && (
         <div className="report-backdrop" role="dialog" aria-modal="true"
-             aria-label="Отчёт об ошибке">
+             aria-label="Обращение к разработчику">
           <div className="report-panel">
             <h2>Сообщить разработчику</h2>
             <p className="report-lead">
-              Опишите, что делали и что получилось. Отчёт соберётся из
-              ошибок, которые система записала на вашей машине, и его
-              можно отправить письмом или в задачу. Никуда ничего не
-              уходит само собой.
+              Опишите ошибку, предложение или вопрос. Отчёт можно{' '}
+              <strong>сохранить в системе</strong> — он останется на сервере вуза
+              и будет доступен администратору; наружу ничего не уходит.
+              Можно также скопировать текст, отправить письмом или создать задачу.
             </p>
 
             <label className="report-field">
-              Что вы делали, когда возникла ошибка
+              Тип обращения
+              <select
+                value={kind}
+                onChange={(event) => {
+                  setKind(event.target.value as FeedbackKind);
+                  setSentId(null);
+                }}
+              >
+                {KIND_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="report-field">
+              Что вы делали / что предлагаете
               <textarea
                 value={note}
-                onChange={(event) => setNote(event.target.value)}
+                onChange={(event) => {
+                  setNote(event.target.value);
+                  setSentId(null);
+                }}
                 rows={3}
-                placeholder="Например: нажимал «Сохранить» в карточке проекта, после этого страница стала пустой"
+                placeholder="Например: нажимал «Сохранить» в карточке проекта, после этого страница стала пустой. Или: хочу фильтр по руководителю в списке проектов."
               />
             </label>
 
@@ -158,7 +242,29 @@ export default function ErrorReportButton() {
               <textarea value={report} readOnly rows={12} />
             </label>
 
+            {sentId && (
+              <p className="report-ok">
+                Обращение сохранено в системе. Номер: <span className="mono">{sentId}</span>.
+                Администратор увидит его в разделе «Администрирование → Обращения».
+              </p>
+            )}
+            {!authenticated && (
+              <p className="report-hint">
+                Сохранение в системе доступно после входа. На экране входа
+                скопируйте отчёт или отправьте его письмом.
+              </p>
+            )}
+            {sendError && <p className="report-error">{sendError}</p>}
+
             <div className="report-actions">
+              <button
+                type="button"
+                className="report-send"
+                onClick={sendToSystem}
+                disabled={sending || !!sentId || !authenticated}
+              >
+                {sending ? 'Отправка…' : sentId ? 'Отправлено' : 'Отправить в систему'}
+              </button>
               <button type="button" onClick={copy}>
                 {copied ? 'Скопировано' : 'Скопировать'}
               </button>

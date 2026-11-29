@@ -118,7 +118,28 @@ export default function NewProjectPage() {
     setFlags(next);
   }
 
+  function showError(message: string) {
+    setError(new Error(message));
+    // Сообщение выводится в начале страницы: без прокрутки человек,
+    // нажавший кнопку внизу, не видит, почему карточка не создана.
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
   async function submit(acknowledgeDuplicates: boolean) {
+    if (title.trim().length < 3) {
+      showError('Название проекта — не короче 3 символов: проверьте поле A-02');
+      return;
+    }
+    if (!programId) {
+      showError('Выберите научную программу: поле A-05');
+      return;
+    }
+    if (start && end && start > end) {
+      showError('Дата планового начала позже даты завершения: проверьте порядок дат');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -159,6 +180,10 @@ export default function NewProjectPage() {
       if (response.created === false) {
         setDuplicates(response.duplicates ?? []);
         setNotice(response.message ?? 'Найдены похожие проекты');
+        // Предупреждение и кнопка подтверждения — в начале страницы.
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
         return;
       }
 
@@ -173,6 +198,9 @@ export default function NewProjectPage() {
       if (response.id) navigate(`/projects/${response.id}`);
     } catch (err) {
       setError(err);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } finally {
       setBusy(false);
     }
@@ -242,10 +270,13 @@ export default function NewProjectPage() {
             type="text"
             value={title}
             maxLength={500}
+            minLength={3}
             onChange={(e) => setTitle(e.target.value)}
             required
           />
-          <div className="field__hint">Проверяется на точный и близкий дубль</div>
+          <div className="field__hint">
+            Проверяется на точный и близкий дубль; не короче 3 символов
+          </div>
         </Field>
 
         <Field label="Краткое название" code="A-03" required hint="Для списков и панели">
@@ -264,6 +295,12 @@ export default function NewProjectPage() {
             ))}
           </select>
           <div className="field__hint">Только действующая программа</div>
+          {programs.length === 0 && (
+            <Alert kind="warn">
+              Список научных программ не загрузился. Обновите страницу; если
+              ошибка повторяется — сообщите разработчику.
+            </Alert>
+          )}
         </Field>
 
         <Field label="Связь с общей темой" code="A-06" required
@@ -400,7 +437,8 @@ export default function NewProjectPage() {
       </div>
 
       <div className="btn-row">
-        <button className="btn" type="button" disabled={busy || !title.trim() || !programId}
+        <button className="btn" type="button"
+          disabled={busy}
           onClick={() => void submit(false)}>
           {busy ? 'Создание…' : 'Создать карточку'}
         </button>
@@ -408,6 +446,13 @@ export default function NewProjectPage() {
           Отмена
         </button>
       </div>
+      {!busy && (title.trim().length < 3 || !programId) && (
+        <p className="small muted">
+          {title.trim().length < 3
+            ? 'Название проекта — не короче 3 символов (A-02): при коротком названии создание не пройдёт.'
+            : 'Выберите научную программу (A-05): без неё карточка не создаётся.'}
+        </p>
+      )}
     </>
   );
 }

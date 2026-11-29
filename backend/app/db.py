@@ -141,14 +141,19 @@ def scalar(sql: str, params: tuple | dict = (), default: Any = None) -> Any:
 def execute(sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:
     conn = get_conn()
     cur = conn.execute(sql, params)
-    conn.commit()
+    # Внутри transaction() фиксацию делает владелец транзакции. Раньше этот
+    # commit делал ETL-пакет неатомарным: снапшот мог сохраниться, а claims —
+    # нет. Вне транзакции сохраняется прежний autocommit-подобный контракт.
+    if getattr(_local, "tx_depth", 0) == 0:
+        conn.commit()
     return cur
 
 
 def execute_many(sql: str, seq: list[tuple | dict]) -> None:
     conn = get_conn()
     conn.executemany(sql, seq)
-    conn.commit()
+    if getattr(_local, "tx_depth", 0) == 0:
+        conn.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -168,12 +173,21 @@ def applied_migrations(conn: sqlite3.Connection) -> set[str]:
 
 
 def _exec_script(conn: sqlite3.Connection, script: str) -> None:
-    """Выполнить скрипт миграции.
+    """Выполнить операторы миграции без неявного commit.
 
-    Отдельная функция — точка подмены в тестах: sqlite3.Connection это
-    C-тип, его метод напрямую не подменить.
+    ``sqlite3.Connection.executescript`` сам фиксирует открытую транзакцию,
+    поэтому DDL и запись в schema_migrations нельзя было откатить вместе.
+    Разбивка через complete_statement понимает триггеры и многострочные SQL.
+    Транзакцию и marker записывает run_migrations().
     """
-    conn.executescript(script)
+    buffer = ""
+    for char in script:
+        buffer += char
+        if sqlite3.complete_statement(buffer):
+            conn.execute(buffer)
+            buffer = ""
+    if buffer.strip():
+        conn.execute(buffer)
 
 
 def run_migrations() -> list[str]:
@@ -197,7 +211,17 @@ def run_migrations() -> list[str]:
             continue
         script = path.read_text(encoding="utf-8")
         for attempt in range(20):
+            # Перестройка таблиц в 011 временно отключает проверку FK. Сами
+            # ограничения остаются в схеме и включаются сразу после commit.
+            conn.execute("PRAGMA foreign_keys = OFF")
             try:
+                conn.execute("BEGIN IMMEDIATE")
+                # Пока ждали блокировку, соседний воркер мог записать marker.
+                if conn.execute("SELECT 1 FROM schema_migrations WHERE name=?",
+                                (path.name,)).fetchone():
+                    conn.rollback()
+                    done.add(path.name)
+                    break
                 _exec_script(conn, script)
                 conn.execute(
                     "INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)",
@@ -219,6 +243,8 @@ def run_migrations() -> list[str]:
             except Exception:
                 conn.rollback()
                 raise RuntimeError(f"Миграция {path.name} не применена") from None
+            finally:
+                conn.execute("PRAGMA foreign_keys = ON")
     return applied
 
 

@@ -174,6 +174,11 @@ class MilestoneBody(BaseModel):
 
 def _milestone_dict(row) -> dict:
     ms = dict(row)
+    # Старые версии recompute_risk сохраняли 'overdue' как статус. Это
+    # производный признак; после миграции 07 таких строк нет, но на всякий
+    # случай не показываем их как вечную просрочку.
+    if ms.get("status") == "overdue":
+        ms["status"] = "planned"
     today = today_iso()
     planned = ms.get("planned_date")
     ms["planned_date_fmt"] = fmt_date(planned)

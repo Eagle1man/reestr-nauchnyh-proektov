@@ -22,7 +22,7 @@ from ..domain.validation import missing_required_fields, validate_lengths
 from ..domain.workflow import (
     TransitionContext, available_actions, check_transition, find_transition,
 )
-from ..utils import new_id, now_iso, today_iso, today_msk
+from ..utils import new_id, now_iso, to_date, today_iso, today_msk
 
 #: Поля карточки, в которые разрешено писать через API (белый список).
 #: Это защита от массового присваивания: нельзя протащить created_by или
@@ -315,12 +315,6 @@ def recompute_risk(project_id: str) -> dict:
             continue
         if ms["planned_date"] and ms["planned_date"] < today.isoformat():
             overdue_ids.append(ms["id"])
-    with transaction() as conn:
-        for ms_id in overdue_ids:
-            conn.execute(
-                "UPDATE milestones SET status = 'overdue' WHERE id = ? AND status <> 'overdue'",
-                (ms_id,),
-            )
     assessment = assess_project_risk(
         manual_level=project.get("risk_level") or "green",
         manual_comment=project.get("risk_level_comment"),
@@ -405,6 +399,13 @@ def create_project(*, payload: dict, user_id: str) -> dict:
 
     if not clean.get("title"):
         raise ValueError("Не указано полное название проекта (A-02)")
+    ps = clean.get("planned_start") or payload.get("planned_start")
+    pe = clean.get("planned_end") or payload.get("planned_end")
+    if ps and pe and to_date(ps) and to_date(pe) and to_date(ps) > to_date(pe):
+        raise ValueError(
+            "Дата планового начала позже даты завершения (A-11): "
+            "проверьте порядок дат"
+        )
 
     route_auto, reasons = suggest_route(clean)
     project_id = new_id()
@@ -480,7 +481,13 @@ def update_project(*, project_id: str, payload: dict, actor,
         tuple([v for _, v in changes.values()] + [now_iso(), actor.id, project_id]),
     )
 
-    merged = {**current, **{k: v for k, v in changes.items()}}
+    merged = {**current, **{k: v for k, (_, v) in changes.items()}}
+    ps, pe = merged.get("planned_start"), merged.get("planned_end")
+    if ps and pe and to_date(ps) and to_date(pe) and to_date(ps) > to_date(pe):
+        raise ValueError(
+            "Дата планового начала позже даты завершения (A-11): "
+            "проверьте порядок дат"
+        )
     execute(
         "UPDATE projects SET search_blob = ? WHERE id = ?",
         (build_search_blob(merged), project_id),

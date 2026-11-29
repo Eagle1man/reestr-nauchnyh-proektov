@@ -5,15 +5,21 @@ import DemoBar from './demo/DemoBar';
 import { ErrorAlert } from './components/ui';
 import AdminPage from './pages/Admin';
 import DashboardPage from './pages/Dashboard';
+import GrantsPage from './pages/Grants';
 import ImportExportPage from './pages/ImportExport';
+import JournalsPage from './pages/Journals';
 import LoginPage from './pages/Login';
+import ManuscriptsPage from './pages/Manuscripts';
 import NewProjectPage from './pages/NewProject';
 import ProfilePage from './pages/Profile';
 import ProjectDetailPage from './pages/ProjectDetail';
+import PublicationSourcesPage from './pages/PublicationSources';
+import ReviewDetailPage from './pages/ReviewDetail';
 import ProjectsPage from './pages/Projects';
 import PublicPage from './pages/Public';
 import RemindersPage from './pages/Reminders';
 import { ScienceParticipantPage, ScienceParticipantsPage } from './pages/science/ScienceParticipants';
+import ScienceAuthorsPage from './pages/science/ScienceAuthors';
 import SciencePublicationPage from './pages/science/SciencePublication';
 import SciencePublicationsPage from './pages/science/SciencePublications';
 import ScienceTopicPage from './pages/science/ScienceTopic';
@@ -71,15 +77,15 @@ function Shell() {
         <nav className="topbar__nav" aria-label="Основная навигация">
           <NavLink to="/" end>Панель</NavLink>
           <NavLink to="/projects">Проекты</NavLink>
+          <NavLink to="/grants">Гранты</NavLink>
           <NavLink to="/reminders">Назначения</NavLink>
-          {/* Раздел «Научная деятельность» по отдельному ТЗ мониторинга. В
-              боевой версии он появится вместе с API раздела; пока API отвечает
-              только в демонстрации, пункт меню показывается в той же сборке, что
-              и сама демонстрация, — иначе пользователь попал бы в пустую
-              страницу. */}
-          {import.meta.env.VITE_DEMO === '1' && (
-            <NavLink to="/science">Научная деятельность</NavLink>
-          )}
+          {/* Раздел «Научная деятельность» по отдельному ТЗ мониторинга.
+              Пункт меню доступен всегда: с миграцией 004 и импортом набора
+              раздел отдаётся боевым API, а не только демонстрацией. */}
+          <NavLink to="/science">Научная деятельность</NavLink>
+          <NavLink to="/journals">Каталог журналов</NavLink>
+          <NavLink to="/manuscripts">Публикационный цикл</NavLink>
+          <NavLink to="/publication-sources">Источники публикаций</NavLink>
           <NavLink to="/transfer">Импорт и выгрузка</NavLink>
           <NavLink to="/admin">Администрирование</NavLink>
         </nav>
@@ -113,6 +119,8 @@ export default function App() {
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/new" element={<NewProjectPage />} />
           <Route path="projects/:id" element={<ProjectDetailPage />} />
+          <Route path="grants" element={<GrantsPage />} />
+          <Route path="reviews/:id" element={<ReviewDetailPage />} />
           <Route path="reminders" element={<RemindersPage />} />
           <Route path="science" element={<SciencePublicationsPage />} />
           <Route path="science/publications/:id" element={<SciencePublicationPage />} />
@@ -120,7 +128,11 @@ export default function App() {
           <Route path="science/venues/:id" element={<ScienceVenuePage />} />
           <Route path="science/participants" element={<ScienceParticipantsPage />} />
           <Route path="science/participants/:id" element={<ScienceParticipantPage />} />
+          <Route path="science/authors" element={<ScienceAuthorsPage />} />
           <Route path="science/topic" element={<ScienceTopicPage />} />
+          <Route path="journals" element={<JournalsPage />} />
+          <Route path="manuscripts" element={<ManuscriptsPage />} />
+          <Route path="publication-sources" element={<PublicationSourcesPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route element={<TransferOnly />}>
             <Route path="transfer" element={<ImportExportPage />} />

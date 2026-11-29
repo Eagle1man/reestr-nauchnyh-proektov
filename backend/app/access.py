@@ -233,6 +233,11 @@ def require_portfolio_access(actor: Actor) -> None:
 def can_view_project(actor: Actor, project_id: str) -> bool:
     if actor.global_roles & PORTFOLIO_ROLES:
         return True
+    if query_one(
+        "SELECT 1 FROM projects WHERE id = ? AND created_by = ?",
+        (project_id, actor.id),
+    ):
+        return True
     person_id = actor.person_id
     if not person_id:
         return False
@@ -256,6 +261,13 @@ def can_edit_card(actor: Actor, project_id: str, status: str) -> bool:
     if actor.has(ROLE_SECRETARY, ROLE_SYSADMIN):
         return True
     if actor.is_curator_of_project and status in ("ST-01", "ST-03"):
+        return True
+    # Создатель карточки работает со своим черновиком до передачи на проверку:
+    # иначе пользователь без портфельной роли не может завершить оформление (403).
+    if status in ("ST-01", "ST-03") and query_one(
+        "SELECT 1 FROM projects WHERE id = ? AND created_by = ?",
+        (project_id, actor.id),
+    ):
         return True
     return False
 
@@ -281,21 +293,24 @@ def visible_projects_clause(actor: Actor, params: list) -> tuple[str, str]:
     """SQL-условие видимости портфеля для FR-25 (поиск и фильтры).
 
     Возвращает (clause, _). Смысл: пользователь без управленческих ролей видит
-    только проекты, в которых участвует, курирует или по которым назначен
-    экспертом (FR-02, ПС-02).
+    только проекты, в которых участвует, курирует, по которым назначен
+    экспертом, или которые сам создал (FR-02, ПС-02).
     """
     if actor.global_roles & PORTFOLIO_ROLES:
         return "1=1", ""
-    if not actor.person_id:
-        return "1=0", ""
-    clause = (
-        "p.id IN (SELECT project_id FROM participations WHERE person_id = ?)"
-        " OR p.id IN (SELECT p2.id FROM program_curators pc"
-        "            JOIN projects p2 ON p2.program_id = pc.program_id"
-        "            WHERE pc.person_id = ?)"
-        " OR p.id IN (SELECT project_id FROM reviews WHERE expert_person_id = ?)"
-    )
-    params.extend([actor.person_id, actor.person_id, actor.person_id])
+    parts = ["p.created_by = ?"]
+    values: list = [actor.id]
+    if actor.person_id:
+        parts.extend([
+            "p.id IN (SELECT project_id FROM participations WHERE person_id = ?)",
+            "p.id IN (SELECT p2.id FROM program_curators pc"
+            "            JOIN projects p2 ON p2.program_id = pc.program_id"
+            "            WHERE pc.person_id = ?)",
+            "p.id IN (SELECT project_id FROM reviews WHERE expert_person_id = ?)",
+        ])
+        values.extend([actor.person_id, actor.person_id, actor.person_id])
+    clause = "(" + " OR ".join(parts) + ")"
+    params.extend(values)
     return clause, ""
 
 

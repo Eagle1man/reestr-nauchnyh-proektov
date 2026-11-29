@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from .. import audit
-from ..access import AccessDenied, attach_relations, can_edit_card, can_view_project
+from ..access import (
+    AccessDenied, attach_relations, can_edit_card, can_view_project,
+    decision_authority,
+)
 from ..db import execute, query, query_one
 from ..domain.taxonomy import (
     ACTIVE_STATUSES, FULL_ROUTE_TITLES, FULL_ROUTE_TRIGGERS, PUBLISH_MODES,
+    ROLE_PRORECTOR, ROLE_SECRETARY, ROLE_SYSADMIN,
     ROUTES, RISK_TITLES, ROUTE_RULE, STATUS_TITLES, STATUSES,
 )
 from ..domain.validation import FIELD_DICTIONARY
 from ..services import projects as svc
-from ..utils import fmt_date, now_iso
+from ..utils import fmt_date, now_iso, today_iso
 from .deps import CurrentActor, Pagination, attach_relations, forbidden
 
 router = APIRouter(prefix="/api/projects", tags=["Проекты"])
@@ -246,7 +251,7 @@ def list_projects(
         where.append(
             "EXISTS (SELECT 1 FROM milestones m WHERE m.project_id = p.id"
             " AND m.archived_at IS NULL AND m.status NOT IN ('done','cancelled')"
-            " AND m.planned_date < date('now'))")
+            " AND m.planned_date < date('now','+3 hours'))")
     if result_type:
         where.append(
             "EXISTS (SELECT 1 FROM result_projects rp JOIN results r ON r.id = rp.result_id"
@@ -273,7 +278,8 @@ def list_projects(
         f" p.publish_mode, p.archived_at, p.updated_at, pr.short_title AS program_title,"
         f" pe.full_name AS leader_name,"
         f" (SELECT COUNT(*) FROM milestones m WHERE m.project_id = p.id"
-        f"  AND m.archived_at IS NULL AND m.status = 'overdue') AS overdue_count"
+        f"  AND m.archived_at IS NULL AND m.status NOT IN ('done','cancelled')"
+        f"  AND m.planned_date < date('now','+3 hours')) AS overdue_count"
         f" FROM projects p"
         f" LEFT JOIN programs pr ON pr.id = p.program_id"
         f" LEFT JOIN persons pe ON pe.id = p.leader_person_id"
@@ -334,6 +340,15 @@ def create_project(body: ProjectCreate, request_body_actor: CurrentActor,
         result = svc.create_project(payload=payload, user_id=actor.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    except sqlite3.IntegrityError as exc:
+        msg = str(exc)
+        if "planned_start" in msg and "planned_end" in msg:
+            raise HTTPException(
+                status_code=400,
+                detail="Дата планового начала позже даты завершения (A-11): "
+                       "проверьте порядок дат",
+            ) from None
+        raise HTTPException(status_code=400, detail=f"Данные не сохранены: {msg}") from None
 
     audit.record(group_name=audit.GROUP_CARD, object_type="project",
                  object_id=result["id"], action="Создание карточки",
@@ -372,6 +387,19 @@ def get_project(project_id: str, actor: CurrentActor):
     card["publish_mode_title"] = PUBLISH_MODES.get(card["publish_mode"], card["publish_mode"])
     card["actions"] = svc.transition_options(project_id, card, scoped)
     card["can_edit"] = can_edit_card(scoped, project_id, card["status"])
+    # Назначение эксперта — отдельное право, не совпадающее с правкой карточки:
+    # руководитель и создатель черновика карточку правят, но эксперта не назначают.
+    card["can_assign_review"] = bool(
+        scoped.has(ROLE_SECRETARY, ROLE_SYSADMIN, ROLE_PRORECTOR)
+        or scoped.is_curator_of_project
+    )
+    # Решение по проекту принимает не любой, кто правит карточку: уровень
+    # определяется ролью (п.4.2). Интерфейс не должен показывать форму тому,
+    # кому сервер всё равно ответит 403.
+    decision_level, decision_note = decision_authority(scoped, project_id)
+    card["can_decide"] = decision_level is not None
+    card["decision_level"] = decision_level
+    card["decision_authority_note"] = decision_note
     card["full_route_reasons_detail"] = [
         {"code": r, "title": FULL_ROUTE_TITLES.get(r, "")}
         for r in card.get("full_route_reasons", [])
@@ -401,6 +429,15 @@ def update_project(project_id: str, body: ProjectUpdate, actor: CurrentActor):
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    except sqlite3.IntegrityError as exc:
+        msg = str(exc)
+        if "planned_start" in msg and "planned_end" in msg:
+            raise HTTPException(
+                status_code=400,
+                detail="Дата планового начала позже даты завершения (A-11): "
+                       "проверьте порядок дат",
+            ) from None
+        raise HTTPException(status_code=400, detail=f"Данные не сохранены: {msg}") from None
 
     if result["changed"]:
         audit.record_change(
@@ -475,12 +512,22 @@ def set_risk(project_id: str, body: RiskBody, actor: CurrentActor):
 
 @router.post("/{project_id}/leader")
 def set_leader(project_id: str, body: LeaderBody, actor: CurrentActor):
-    from ..access import ROLE_CURATOR, ROLE_PRORECTOR, ROLE_RECTOR, REL_LEADER
+    from ..access import (ROLE_CURATOR, ROLE_PRORECTOR, ROLE_RECTOR, ROLE_SECRETARY,
+                          ROLE_SYSADMIN)
+    project = query_one("SELECT id, status, created_by FROM projects WHERE id = ?",
+                        (project_id,))
+    if project is None:
+        raise HTTPException(status_code=404, detail="Проект не найден")
     scoped = attach_relations(actor, project_id)
-    if not (scoped.is_leader or scoped.global_roles & {
-            ROLE_PRORECTOR, ROLE_RECTOR, ROLE_CURATOR}):
+    is_creator_draft = (
+        project["status"] in ("ST-01", "ST-03") and project["created_by"] == actor.id
+    )
+    if not (scoped.is_leader or is_creator_draft or scoped.is_curator_of_project
+            or scoped.global_roles & {ROLE_PRORECTOR, ROLE_RECTOR, ROLE_CURATOR,
+                                      ROLE_SECRETARY, ROLE_SYSADMIN}):
         raise HTTPException(status_code=403,
-                            detail="Смена руководителя: текущий руководитель, проректор "
+                            detail="Смена руководителя: текущий руководитель, "
+                                   "создатель черновика, секретарь, проректор "
                                    "или куратор программы")
     try:
         result = svc.set_leader(project_id=project_id, person_id=body.person_id, actor=scoped)

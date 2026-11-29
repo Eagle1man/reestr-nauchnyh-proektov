@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException, Query
 
 from ..access import (
+    PORTFOLIO_ROLES,
     ROLE_COUNCIL, ROLE_PRORECTOR, ROLE_RECTOR, ROLE_SECRETARY, ROLE_SYSADMIN,
     attach_relations, require_portfolio_access,
 )
@@ -48,13 +49,31 @@ def dashboard(actor: CurrentActor, program_id: str | None = None):
     """Сводные показатели портфеля и перечень вопросов, требующих решения.
 
     Один ответ, одна страница; зелёные проекты показываются сводно (п.8).
+
+    ПС-02: каждый видит только разрешённое. Роли портфеля видят весь портфель;
+    остальные — только проекты, где они участник, куратор программы или
+    эксперт. Раньше отсутствие роли давало AccessDenied и 500 на главной
+    странице: сотрудник без проектов не мог даже войти в кабинет.
     """
-    require_portfolio_access(actor)
+    personal = not (actor.global_roles & PORTFOLIO_ROLES)
     where = ["p.archived_at IS NULL"]
     params: list = []
     if program_id:
         where.append("p.program_id = ?")
         params.append(program_id)
+    if personal:
+        if not actor.person_id:
+            where.append("1 = 0")
+        else:
+            where.append(
+                "(p.id IN (SELECT project_id FROM participations"
+                " WHERE person_id = ? AND archived_at IS NULL)"
+                " OR p.program_id IN (SELECT program_id FROM program_curators"
+                " WHERE person_id = ?)"
+                " OR p.id IN (SELECT project_id FROM reviews"
+                " WHERE expert_person_id = ? AND recused_at IS NULL))"
+            )
+            params.extend([actor.person_id] * 3)
     clause = " AND ".join(where)
 
     total = scalar(f"SELECT COUNT(*) FROM projects p WHERE {clause}", tuple(params), 0)
@@ -75,11 +94,16 @@ def dashboard(actor: CurrentActor, program_id: str | None = None):
     overdue = scalar(
         "SELECT COUNT(*) FROM milestones m JOIN projects p ON p.id = m.project_id"
         f" WHERE {clause} AND m.archived_at IS NULL"
-        " AND m.status = 'overdue'", tuple(params), 0)
+        " AND m.status NOT IN ('done','cancelled') AND m.planned_date < ?",
+        tuple(params) + (today_iso(),), 0)
     red = by_risk.get("red", 0)
     yellow = by_risk.get("yellow", 0)
 
     return {
+        # personal — сотрудник видит только свои проекты; portfolio — весь портфель.
+        # Интерфейс по этому полю подписывает страницу, чтобы нули не читались
+        # как «в университете нет проектов».
+        "scope": "personal" if personal else "portfolio",
         "totals": {
             "projects": total,
             "active": sum(by_status.get(s, 0) for s in ACTIVE_STATUSES),
@@ -548,8 +572,8 @@ def overdue_report(actor: CurrentActor):
         " p.title AS project_title, per.full_name AS responsible"
         " FROM milestones m JOIN projects p ON p.id = m.project_id"
         " LEFT JOIN persons per ON per.id = m.responsible_person_id"
-        " WHERE m.archived_at IS NULL AND m.status = 'overdue'"
-        " ORDER BY m.planned_date")
+        " WHERE m.archived_at IS NULL AND m.status NOT IN ('done','cancelled')"
+        " AND m.planned_date < ? ORDER BY m.planned_date", (today_iso(),))
     items = []
     for row in rows:
         d1 = date.fromisoformat(row["planned_date"])

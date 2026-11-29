@@ -94,6 +94,8 @@ class Settings:
         )
     )
 
+    manuscript_storage_dir: str = env("MANUSCRIPT_STORAGE_DIR", "storage/manuscripts")
+
     @property
     def db_file(self) -> Path:
         p = Path(self.database_path)
@@ -102,6 +104,11 @@ class Settings:
     @property
     def backup_path(self) -> Path:
         p = Path(self.backup_dir)
+        return p if p.is_absolute() else BASE_DIR / p
+
+    @property
+    def manuscript_storage_path(self) -> Path:
+        p = Path(self.manuscript_storage_dir)
         return p if p.is_absolute() else BASE_DIR / p
 
     def ensure_secret(self) -> str:

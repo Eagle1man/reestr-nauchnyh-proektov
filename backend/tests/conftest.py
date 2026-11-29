@@ -126,6 +126,7 @@ def isolated_db(_tmp_root):
     db._local = threading.local()
     object.__setattr__(settings, "database_path", str(db_path))
     object.__setattr__(settings, "backup_dir", str(case_dir / "backups"))
+    object.__setattr__(settings, "manuscript_storage_dir", str(case_dir / "manuscripts"))
 
     db.reset_database()          # миграции применены, данных нет
 

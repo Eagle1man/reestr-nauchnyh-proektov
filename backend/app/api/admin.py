@@ -11,6 +11,7 @@ API возвращает пароль ОДИН раз, в момент созд�
 from __future__ import annotations
 
 import platform
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -329,7 +330,7 @@ def get_diagnostics(actor: CurrentActor):
             "app_name": settings.app_name,
             "debug": settings.debug,
             "python": platform.python_version(),
-            "platform": platform.platform(),
+            "platform": sys.platform,
             "database": Path(settings.db_file).name,
             "backup_dir": settings.backup_dir,
         },

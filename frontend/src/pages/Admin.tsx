@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { Alert, Detail, ErrorAlert, Field, Spinner, Tabs } from '../components/ui';
 import { fmtDate } from '../format';
+import AdminFeedbackTab from './AdminFeedback';
 
 interface AdminUser {
   id: string; login: string; email: string | null; full_name: string;
@@ -48,6 +49,7 @@ export default function AdminPage() {
           { key: 'dicts', label: 'Справочники' },
           { key: 'settings', label: 'Настройки' },
           { key: 'backup', label: 'Резервное копирование' },
+          { key: 'feedback', label: 'Обращения' },
         ]}
         active={tab}
         onChange={setTab}
@@ -57,6 +59,7 @@ export default function AdminPage() {
       {tab === 'dicts' && <DictsTab />}
       {tab === 'settings' && <SettingsTab />}
       {tab === 'backup' && <BackupTab />}
+      {tab === 'feedback' && <AdminFeedbackTab />}
     </>
   );
 }

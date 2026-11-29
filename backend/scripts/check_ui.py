@@ -33,7 +33,8 @@ def check(name, condition, detail=""):
 
 
 print("\n== Интерфейс (SPA) ==")
-for path in ("/", "/public", "/projects", "/projects/some-id", "/reminders"):
+for path in ("/", "/public", "/projects", "/projects/some-id", "/reminders",
+             "/publication-sources", "/journals", "/manuscripts"):
     r = httpx.get(BASE + path, follow_redirects=True, timeout=20)
     check(f"SPA на маршруте {path}", r.status_code == 200 and '<div id="root">' in r.text,
           f"{r.status_code}, ищем корень SPA")
@@ -68,7 +69,11 @@ token = httpx.post(BASE + "/api/auth/login",
 h = {"Authorization": f"Bearer {token}"}
 for path in ("/api/dashboard", "/api/projects", "/api/reminders",
              "/api/reports/risks", "/api/reports/overdue", "/api/reports/council",
-             "/api/reports/publications", "/api/reports/graduate"):
+             "/api/reports/publications", "/api/reports/graduate",
+             "/api/publication-cycle/source-health", "/api/publication-cycle/journals",
+             "/api/publication-cycle/journals/filters",
+             "/api/publication-cycle/manuscripts",
+             "/api/publication-cycle/compliance/rule-types"):
     r = httpx.get(BASE + path, headers=h, timeout=30)
     check(f"данные для экрана {path}", r.status_code == 200,
           f"{r.status_code} {r.text[:120]}")

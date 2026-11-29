@@ -163,9 +163,9 @@ export default function ProjectDetailPage() {
       {tab === 'passport' && <PassportTab card={card} reload={load} />}
       {tab === 'science' && <ScienceTab card={card} canEdit={card.can_edit} reload={load} />}
       {tab === 'team' && <TeamTab projectId={card.id} canEdit={card.can_edit} />}
-      {tab === 'plan' && <PlanTab projectId={card.id} canEdit={card.can_edit} reload={load} />}
+      {tab === 'plan' && <PlanTab project={card} canEdit={card.can_edit} reload={load} />}
       {tab === 'risks' && <RisksTab projectId={card.id} canEdit={card.can_edit} reload={load} />}
-      {tab === 'reviews' && <ReviewsTab projectId={card.id} />}
+      {tab === 'reviews' && <ReviewsTab project={card} />}
       {tab === 'results' && <ResultsTab projectId={card.id} reload={load} />}
       {tab === 'materials' && <MaterialsTab projectId={card.id} canEdit={card.can_edit} />}
       {tab === 'public' && <PublicTab card={card} onApprove={approvePublication} busy={busy} />}
@@ -746,13 +746,24 @@ function roleTitle(role: string): string {
   }[role] ?? role;
 }
 
+function decisionLevelTitle(level: string): string {
+  return {
+    curator: 'Куратор программы',
+    prorector: 'Проректор по науке',
+    rector: 'Ректор',
+    council: 'Научный совет',
+    secretary: 'Секретарь',
+  }[level] ?? level;
+}
+
 // --- Раздел 4: план (контрольные точки) ------------------------------------
 
-function PlanTab({ projectId, canEdit, reload }: {
-  projectId: string; canEdit: boolean; reload: () => void;
+function PlanTab({ project, canEdit, reload }: {
+  project: ProjectCard; canEdit: boolean; reload: () => void;
 }) {
+  const projectId = project.id;
   const [data, setData] = useState<{ items: Milestone[]; overdue: Milestone[] } | null>(null);
-  const [persons, setPersons] = useState<Person[]>([]);
+  const [team, setTeam] = useState<Participation[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState({
@@ -773,12 +784,32 @@ function PlanTab({ projectId, canEdit, reload }: {
 
   useEffect(load, [load]);
   useEffect(() => {
-    void api<{ items: Person[] }>('/api/persons?limit=200')
-      .then((r) => setPersons(r.items));
-  }, []);
+    // A-37: ответственный — только действующий участник проекта. Список всех
+    // профилей здесь давал ошибку после выбора постороннего человека.
+    void api<{ items: Participation[] }>(`/api/projects/${projectId}/team`)
+      .then((response) => {
+        setTeam(response.items);
+        if (response.items.length === 1) {
+          setForm((current) => current.responsible_person_id
+            ? current
+            : { ...current, responsible_person_id: response.items[0].person_id });
+        }
+      })
+      .catch(setError);
+  }, [projectId]);
 
   async function create(event: FormEvent) {
     event.preventDefault();
+    if (form.title.trim().length < 3) {
+      setError(new Error('Название контрольной точки — не короче 3 символов (A-35)'));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (form.planned_evidence.trim().length < 3) {
+      setError(new Error('Плановое подтверждение — не короче 3 символов (A-38)'));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setError(null);
     try {
       await api(`/api/projects/${projectId}/milestones`, {
@@ -837,41 +868,52 @@ function PlanTab({ projectId, canEdit, reload }: {
       {canEdit && (
         <div className="card">
           <h2 className="card__title">Новая контрольная точка (A-35…A-38)</h2>
-          <form onSubmit={create}>
-            <div className="grid grid--2">
-              <Field label="Название точки" code="A-35" required
-                hint="Описывает проверяемое событие">
-                <input type="text" value={form.title} maxLength={300}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-              </Field>
-              <Field label="Плановая дата" code="A-36" required
-                hint="В пределах сроков проекта">
-                <input type="date" value={form.planned_date}
-                  onChange={(e) => setForm({ ...form, planned_date: e.target.value })} required />
-              </Field>
-            </div>
-            <div className="grid grid--2">
-              <Field label="Ответственный" code="A-37" required
-                hint="Только действующий участник проекта">
-                <select value={form.responsible_person_id}
-                  onChange={(e) => setForm({ ...form, responsible_person_id: e.target.value })}
-                  required>
-                  <option value="">— выберите участника —</option>
-                  {persons.map((p) => (
-                    <option key={p.id} value={p.id}>{p.full_name}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Плановое подтверждение" code="A-38" required
-                hint="«Выполнение работы» без доказательства недопустимо">
-                <input type="text" value={form.planned_evidence}
-                  placeholder="Отчёт с результатами, протокол испытаний"
-                  onChange={(e) => setForm({ ...form, planned_evidence: e.target.value })}
-                  required />
-              </Field>
-            </div>
-            <button className="btn" type="submit">Добавить точку</button>
-          </form>
+          {team.length === 0 ? (
+            <Alert kind="warn">
+              Сначала добавьте участников на вкладке «Команда»: ответственный
+              по A-37 выбирается только из действующих участников проекта.
+            </Alert>
+          ) : (
+            <form onSubmit={create}>
+              <div className="grid grid--2">
+                <Field label="Название точки" code="A-35" required
+                  hint="Описывает проверяемое событие; не короче 3 символов">
+                  <input type="text" value={form.title} maxLength={300} minLength={3}
+                    onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+                </Field>
+                <Field label="Плановая дата" code="A-36" required
+                  hint="В пределах сроков проекта">
+                  <input type="date" value={form.planned_date}
+                    min={project.planned_start ?? undefined}
+                    max={project.planned_end ?? undefined}
+                    onChange={(e) => setForm({ ...form, planned_date: e.target.value })} required />
+                </Field>
+              </div>
+              <div className="grid grid--2">
+                <Field label="Ответственный" code="A-37" required
+                  hint="Только действующий участник проекта">
+                  <select value={form.responsible_person_id}
+                    onChange={(e) => setForm({ ...form, responsible_person_id: e.target.value })}
+                    required>
+                    <option value="">— выберите участника —</option>
+                    {team.map((p) => (
+                      <option key={p.id} value={p.person_id}>
+                        {p.full_name}{p.role === 'leader' ? ' — руководитель' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Плановое подтверждение" code="A-38" required
+                  hint="«Выполнение работы» без доказательства недопустимо; не короче 3 символов">
+                  <input type="text" value={form.planned_evidence} maxLength={1000} minLength={3}
+                    placeholder="Отчёт с результатами, протокол испытаний"
+                    onChange={(e) => setForm({ ...form, planned_evidence: e.target.value })}
+                    required />
+                </Field>
+              </div>
+              <button className="btn" type="submit">Добавить точку</button>
+            </form>
+          )}
         </div>
       )}
 
@@ -1170,17 +1212,32 @@ function RisksTab({ projectId, canEdit, reload }: {
 
 // --- Раздел 6: экспертизы и решения ----------------------------------------
 
-function ReviewsTab({ projectId }: { projectId: string }) {
+function ReviewsTab({ project }: { project: ProjectCard }) {
+  const projectId = project.id;
+  const canAssign = project.can_assign_review;
+  const canDecide = project.can_decide;
+  const expectedLevel = project.decision_level;
   const [reviews, setReviews] = useState<Review[]>([]);
   const [decisions, setDecisions] = useState<Decision[]>([]);
-  const [persons, setPersons] = useState<Person[]>([]);
+  const [candidates, setCandidates] = useState<
+    { id: string; full_name: string; position: string | null }[]
+  >([]);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
   const [expertId, setExpertId] = useState('');
   const [stage, setStage] = useState('preliminary');
   const [decision, setDecision] = useState({
-    level: 'prorector', kind: 'launch', wording: '', basis: '', conditions: '',
+    level: expectedLevel ?? 'prorector', kind: 'launch', wording: '', basis: '',
+    conditions: '', due_at: '',
   });
+
+  // Уровень решения задаёт сервер (п.4.2). Подставляем его, чтобы выбор
+  // «не того» уровня не приводил к 403 после заполнения формы.
+  useEffect(() => {
+    if (expectedLevel) {
+      setDecision((current) => ({ ...current, level: expectedLevel }));
+    }
+  }, [expectedLevel]);
 
   const load = useCallback(() => {
     void api<{ items: Review[] }>(`/api/projects/${projectId}/reviews`)
@@ -1191,9 +1248,15 @@ function ReviewsTab({ projectId }: { projectId: string }) {
 
   useEffect(load, [load]);
   useEffect(() => {
-    void api<{ items: Person[] }>('/api/persons?limit=200')
-      .then((r) => setPersons(r.items));
-  }, []);
+    // Список готовит сервер: только активные учётные записи без конфликта
+    // интересов. Иначе назначение падало уже после выбора человека.
+    if (!canAssign) return;
+    void api<{ items: { id: string; full_name: string; position: string | null }[] }>(
+      `/api/projects/${projectId}/review-candidates`,
+    )
+      .then((r) => setCandidates(r.items))
+      .catch(setError);
+  }, [projectId, canAssign]);
 
   async function assign() {
     setError(null);
@@ -1210,14 +1273,35 @@ function ReviewsTab({ projectId }: { projectId: string }) {
   }
 
   async function register() {
+    // Те же ограничения, что у сервера: иначе короткая формулировка или
+    // основание возвращали 422 уже после нажатия кнопки.
+    if (decision.wording.trim().length < 5) {
+      setError(new Error('Формулировка решения — не короче 5 символов'));
+      return;
+    }
+    if (decision.basis.trim().length < 3) {
+      setError(new Error('Основание решения — не короче 3 символов (A-64)'));
+      return;
+    }
     setError(null);
     try {
       await api(`/api/projects/${projectId}/decisions`, {
         method: 'POST',
-        body: { object_type: 'project', object_id: projectId, ...decision },
+        body: {
+          object_type: 'project',
+          object_id: projectId,
+          level: decision.level,
+          kind: decision.kind,
+          wording: decision.wording.trim(),
+          basis: decision.basis.trim(),
+          conditions: decision.conditions.trim() || null,
+          due_at: decision.due_at || null,
+        },
       });
       setNotice('Решение зарегистрировано');
-      setDecision({ ...decision, wording: '', basis: '', conditions: '' });
+      setDecision({
+        ...decision, wording: '', basis: '', conditions: '', due_at: '',
+      });
       load();
     } catch (err) {
       setError(err);
@@ -1231,29 +1315,49 @@ function ReviewsTab({ projectId }: { projectId: string }) {
 
       <div className="card">
         <h2 className="card__title">Экспертизы (FR-14)</h2>
-        <div className="grid grid--3">
-          <Field label="Эксперт" required
-            hint="Участники проекта не могут быть экспертами (п.4.1)">
-            <select value={expertId} onChange={(e) => setExpertId(e.target.value)}>
-              <option value="">— выберите —</option>
-              {persons.map((p) => (
-                <option key={p.id} value={p.id}>{p.full_name}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Вид экспертизы" required>
-            <select value={stage} onChange={(e) => setStage(e.target.value)}>
-              <option value="preliminary">Предварительная</option>
-              <option value="final">Итоговая</option>
-            </select>
-          </Field>
-          <Field label="Срок" hint="До 10 рабочих дней (п.5.5)">
-            <input type="text" value="рассчитывается автоматически" disabled />
-          </Field>
-        </div>
-        <button className="btn" type="button" disabled={!expertId} onClick={() => void assign()}>
-          Назначить эксперта
-        </button>
+        {!canAssign ? (
+          <Alert kind="info">
+            Назначение эксперта доступно секретарю, проректору или куратору
+            программы. Ваша роль может просматривать экспертизы, но не
+            назначать их.
+          </Alert>
+        ) : (
+          <>
+            <div className="grid grid--3">
+              <Field label="Эксперт" required
+                hint="Только активная учётная запись без конфликта интересов (п.4.1)">
+                <select value={expertId} onChange={(e) => setExpertId(e.target.value)}>
+                  <option value="">— выберите —</option>
+                  {candidates.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.full_name}{p.position ? ` — ${p.position}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Вид экспертизы" required>
+                <select value={stage} onChange={(e) => setStage(e.target.value)}>
+                  <option value="preliminary">Предварительная</option>
+                  <option value="final">Итоговая</option>
+                </select>
+              </Field>
+              <Field label="Срок" hint="До 10 рабочих дней (п.5.5)">
+                <input type="text" value="рассчитывается автоматически" disabled />
+              </Field>
+            </div>
+            {candidates.length === 0 && (
+              <Alert kind="warn">
+                Нет доступных экспертов: у подходящих профилей нет активной
+                учётной записи либо есть конфликт интересов по этому проекту.
+              </Alert>
+            )}
+            <button className="btn" type="button"
+              disabled={!expertId || candidates.length === 0}
+              onClick={() => void assign()}>
+              Назначить эксперта
+            </button>
+          </>
+        )}
       </div>
 
       <div className="card">
@@ -1295,53 +1399,62 @@ function ReviewsTab({ projectId }: { projectId: string }) {
         )}
       </div>
 
-      <div className="card">
-        <h2 className="card__title">Решения (FR-15)</h2>
-        <div className="grid grid--3">
-          <Field label="Уровень решения" required hint="Определяется вашей ролью (п.4.2)">
-            <select value={decision.level}
-              onChange={(e) => setDecision({ ...decision, level: e.target.value })}>
-              <option value="curator">Куратор программы</option>
-              <option value="prorector">Проректор по науке</option>
-              <option value="rector">Ректор</option>
-              <option value="council">Научный совет</option>
-              <option value="secretary">Секретарь</option>
-            </select>
+      {canDecide ? (
+        <div className="card">
+          <h2 className="card__title">Решения (FR-15)</h2>
+          <div className="grid grid--3">
+            <Field label="Уровень решения" required
+              hint={project.decision_authority_note ?? 'Определяется вашей ролью (п.4.2)'}>
+              <input type="text" value={decisionLevelTitle(decision.level)} disabled />
+            </Field>
+            <Field label="Вид решения" required>
+              <select value={decision.kind}
+                onChange={(e) => setDecision({ ...decision, kind: e.target.value })}>
+                <option value="launch">Запуск</option>
+                <option value="pilot">Запуск пилота</option>
+                <option value="accept">Приёмка результата</option>
+                <option value="return">Возврат на доработку</option>
+                <option value="suspend">Приостановка</option>
+                <option value="resume">Возобновление</option>
+                <option value="reserve">Перевод в резерв</option>
+                <option value="reject">Отклонение</option>
+                <option value="close">Прекращение</option>
+                <option value="publish">Разрешение публикации</option>
+              </select>
+            </Field>
+            <Field label="Срок исполнения" hint="Необязательно">
+              <input type="date" value={decision.due_at}
+                onChange={(e) => setDecision({ ...decision, due_at: e.target.value })} />
+            </Field>
+          </div>
+          <Field label="Формулировка" required hint="Не короче 5 символов">
+            <textarea value={decision.wording} maxLength={4000}
+              onChange={(e) => setDecision({ ...decision, wording: e.target.value })} required />
           </Field>
-          <Field label="Вид решения" required>
-            <select value={decision.kind}
-              onChange={(e) => setDecision({ ...decision, kind: e.target.value })}>
-              <option value="launch">Запуск</option>
-              <option value="pilot">Запуск пилота</option>
-              <option value="accept">Приёмка результата</option>
-              <option value="return">Возврат на доработку</option>
-              <option value="suspend">Приостановка</option>
-              <option value="resume">Возобновление</option>
-              <option value="reserve">Перевод в резерв</option>
-              <option value="reject">Отклонение</option>
-              <option value="close">Прекращение</option>
-              <option value="publish">Разрешение публикации</option>
-            </select>
+          <Field label="Основание" required hint="Не короче 3 символов; без основания решение не создаётся (A-64)">
+            <textarea value={decision.basis} maxLength={4000}
+              onChange={(e) => setDecision({ ...decision, basis: e.target.value })} required />
           </Field>
-          <Field label="Срок исполнения">
-            <input type="date"
+          <Field label="Условия" hint="Необязательно: что должно быть выполнено">
+            <textarea value={decision.conditions} maxLength={4000}
               onChange={(e) => setDecision({ ...decision, conditions: e.target.value })} />
           </Field>
+          <button className="btn" type="button"
+            disabled={decision.wording.trim().length < 5 || decision.basis.trim().length < 3}
+            onClick={() => void register()}>
+            Зарегистрировать решение
+          </button>
         </div>
-        <Field label="Формулировка" required>
-          <textarea value={decision.wording}
-            onChange={(e) => setDecision({ ...decision, wording: e.target.value })} required />
-        </Field>
-        <Field label="Основание" required hint="Без основания решение не создаётся (A-64)">
-          <textarea value={decision.basis}
-            onChange={(e) => setDecision({ ...decision, basis: e.target.value })} required />
-        </Field>
-        <button className="btn" type="button"
-          disabled={!decision.wording.trim() || !decision.basis.trim()}
-          onClick={() => void register()}>
-          Зарегистрировать решение
-        </button>
-      </div>
+      ) : (
+        <div className="card">
+          <h2 className="card__title">Решения (FR-15)</h2>
+          <Alert kind="info">
+            Решение по проекту принимает куратор программы, проректор по науке,
+            ректор или научный совет (п.4.2). Ваша роль может просматривать
+            историю решений, но не регистрировать их.
+          </Alert>
+        </div>
+      )}
 
       <div className="card">
         <h2 className="card__title">История решений</h2>

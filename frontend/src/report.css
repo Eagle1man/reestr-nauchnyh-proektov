@@ -79,6 +79,49 @@
 
 .report-field textarea[readonly] { background: #f2f3f5; }
 
+.report-field select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: #111;
+  background: #fbfbfc;
+  border: 1px solid #c7c9ce;
+  border-radius: 5px;
+}
+
+.report-ok {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #1d5c2a;
+  background: #eff8f0;
+  border: 1px solid #b9dcbd;
+  border-radius: 5px;
+}
+
+.report-error {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #7a2018;
+  background: #fbf1ef;
+  border: 1px solid #e0b8b1;
+  border-radius: 5px;
+}
+
+.report-hint {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #33475f;
+  background: #f3f6fb;
+  border: 1px solid #c9d6e8;
+  border-radius: 5px;
+}
+
 .report-actions {
   display: flex;
   flex-wrap: wrap;
@@ -97,6 +140,9 @@
 }
 
 .report-actions button:hover { background: #3a6cb0; }
+.report-actions button:disabled { opacity: 0.6; cursor: default; }
+.report-actions .report-send { background: #1d6b34; border-color: #17562a; }
+.report-actions .report-send:hover { background: #247c3d; }
 
 .report-actions .report-danger {
   color: #7a2018;

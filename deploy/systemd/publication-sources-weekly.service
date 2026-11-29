@@ -1,0 +1,20 @@
+# Еженедельная проверка discontinued/hijacked источников (M2).
+# Скрипт не скачивает сайты: импортирует только проверенные официальные файлы,
+# пути к которым заданы в /home/orlov/reestr/.env. Без файлов создаётся skipped-запуск.
+[Unit]
+Description=Еженедельное обновление официальных перечней публикаций
+After=network-online.target registry8083.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=orlov
+Group=orlov
+WorkingDirectory=/home/orlov/reestr
+EnvironmentFile=-/home/orlov/reestr/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/orlov/reestr/.venv/bin/python backend/scripts/publication_sync.py --weekly-files
+Nice=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=publication-sources-weekly

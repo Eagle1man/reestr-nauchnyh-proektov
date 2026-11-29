@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../api';
-import { Alert, ErrorAlert, Field, Spinner } from '../../components/ui';
+import { Alert, Badge, ErrorAlert, Field, Spinner } from '../../components/ui';
 import type {
   SciDecision, SciPassport, SciPublicationResponse, SciTopicResponse,
 } from '../../science/types';
@@ -27,6 +27,9 @@ export default function SciencePublicationPage() {
   const [passport, setPassport] = useState<SciPassport | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  // Право на тематическую оценку приходит с сервера: форма, показанная роли
+  // без права, заканчивалась 403 уже после заполнения (отчёт tester07).
+  const [canDecideTopic, setCanDecideTopic] = useState(false);
   const [form, setForm] = useState({ category: '', directions: [] as string[], explanation: '' });
   const [notice, setNotice] = useState('');
 
@@ -49,7 +52,10 @@ export default function SciencePublicationPage() {
   // список в коде разошёлся бы с утверждёнными критериями при их обновлении.
   useEffect(() => {
     void api<SciTopicResponse>('/api/science/topic')
-      .then((response) => setPassport(response.passport))
+      .then((response) => {
+        setPassport(response.passport);
+        setCanDecideTopic(response.can_decide_topic === true);
+      })
       .catch(setError);
   }, []);
 
@@ -201,12 +207,24 @@ export default function SciencePublicationPage() {
 
       <div className="card">
         <h2 className="card__title">Аннотация и ключевые слова</h2>
-        {publication.abstract_ru ? (
+        {publication.abstract_ru || publication.abstract_en ? (
           <>
-            <p className="small">{publication.abstract_ru}</p>
-            <p className="small muted">
-              Ключевые слова: {publication.keywords_ru.join(', ') || 'не указаны'}
-            </p>
+            {publication.abstract_ru && (
+              <p className="small">{publication.abstract_ru}</p>
+            )}
+            {publication.abstract_en && (
+              <p className="small muted"><strong>Abstract:</strong> {publication.abstract_en}</p>
+            )}
+            {publication.keywords_ru.length > 0 && (
+              <p className="small muted">
+                Ключевые слова: {publication.keywords_ru.join(', ')}
+              </p>
+            )}
+            {publication.keywords_en && publication.keywords_en.length > 0 && (
+              <p className="small muted">
+                <strong>Keywords:</strong> {publication.keywords_en.join(', ')}
+              </p>
+            )}
           </>
         ) : (
           <Alert kind="warn">
@@ -265,55 +283,95 @@ export default function SciencePublicationPage() {
         </div>
       </div>
 
-      <div className="card">
-        <h2 className="card__title">Решение эксперта</h2>
-        <p className="small muted">
-          Категория и направления берутся только из паспорта темы; решение без
-          основания не принимается (T-03, T-06).
-        </p>
-        <div className="grid grid--2">
-          <Field label="Категория" required>
-            <select
-              value={form.category}
-              onChange={(event) => setForm({ ...form, category: event.target.value })}
-            >
-              {passport?.categories.map((category) => (
-                <option key={category.code} value={category.code}>{category.title}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Направления" hint="Ctrl для выбора нескольких">
-            <select
-              multiple
-              size={4}
-              value={form.directions}
-              onChange={(event) => setForm({
-                ...form,
-                directions: [...event.target.selectedOptions].map((option) => option.value),
-              })}
-            >
-              {passport?.directions.map((direction) => (
-                <option key={direction.code} value={direction.code}>{direction.title}</option>
-              ))}
-            </select>
-          </Field>
+      {topic.expert_at && (
+        <div className="card" style={{ borderLeft: '4px solid var(--c-success)' }}>
+          <h2 className="card__title">
+            Решение эксперта (сохранено) <Badge tone="green">экспертное решение</Badge>
+          </h2>
+          <div className="grid grid--2">
+            <div>
+              <p className="small">
+                <strong>Категория:</strong> {publication.category_title}
+              </p>
+              <p className="small">
+                <strong>Направления:</strong>{' '}
+                {publication.direction_titles.join(', ') || 'не назначены'}
+              </p>
+              <p className="small"><strong>Основание:</strong> {topic.explanation}</p>
+            </div>
+            <div>
+              <p className="small muted">
+                Принято: {fmtDate(topic.expert_at)}
+                {topic.expert_name ? ` · ${topic.expert_name}` : ''}
+              </p>
+              <p className="small muted">
+                Ответ модели сохранён отдельно и решением эксперта не затирается.
+              </p>
+            </div>
+          </div>
         </div>
-        <Field label="Основание решения" required>
-          <textarea
-            rows={3}
-            value={form.explanation}
-            onChange={(event) => setForm({ ...form, explanation: event.target.value })}
-          />
-        </Field>
-        <button
-          type="button"
-          className="btn"
-          disabled={saving || !form.explanation.trim()}
-          onClick={() => void saveDecision()}
-        >
-          {saving ? 'Сохраняем…' : 'Сохранить решение'}
-        </button>
-      </div>
+      )}
+
+      {canDecideTopic ? (
+        <div className="card">
+          <h2 className="card__title">Решение эксперта</h2>
+          <p className="small muted">
+            Категория и направления берутся только из паспорта темы; решение без
+            основания не принимается (T-03, T-06).
+          </p>
+          <div className="grid grid--2">
+            <Field label="Категория" required>
+              <select
+                value={form.category}
+                onChange={(event) => setForm({ ...form, category: event.target.value })}
+              >
+                {passport?.categories.map((category) => (
+                  <option key={category.code} value={category.code}>{category.title}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Направления" hint="Ctrl для выбора нескольких">
+              <select
+                multiple
+                size={4}
+                value={form.directions}
+                onChange={(event) => setForm({
+                  ...form,
+                  directions: [...event.target.selectedOptions].map((option) => option.value),
+                })}
+              >
+                {passport?.directions.map((direction) => (
+                  <option key={direction.code} value={direction.code}>{direction.title}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field label="Основание решения" required>
+            <textarea
+              rows={3}
+              value={form.explanation}
+              onChange={(event) => setForm({ ...form, explanation: event.target.value })}
+            />
+          </Field>
+          <button
+            type="button"
+            className="btn"
+            disabled={saving || !form.explanation.trim()}
+            onClick={() => void saveDecision()}
+          >
+            {saving ? 'Сохраняем…' : 'Сохранить решение'}
+          </button>
+        </div>
+      ) : (
+        <div className="card">
+          <h2 className="card__title">Решение эксперта</h2>
+          <Alert kind="info">
+            Тематическую оценку меняет эксперт, секретарь, научный совет,
+            проректор или ректор. Ваша роль может просматривать сохранённое
+            решение, но не менять его.
+          </Alert>
+        </div>
+      )}
     </>
   );
 }

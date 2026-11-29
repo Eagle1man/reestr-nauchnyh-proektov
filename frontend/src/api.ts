@@ -25,25 +25,86 @@ export class ApiError extends Error {
       this.problems = (detail as { problems: { field?: string; reason: string }[] }).problems;
     } else if (detail && typeof detail === 'object' && 'reasons' in detail) {
       this.problems = (detail as { reasons: string[] }).reasons.map((r) => ({ reason: r }));
+    } else if (detail && typeof detail === 'object' &&
+               Array.isArray((detail as { detail?: unknown }).detail)) {
+      this.problems = ((detail as {
+        detail: { loc?: unknown[]; msg?: string }[];
+      }).detail).map((item) => ({
+        field: Array.isArray(item.loc)
+          ? item.loc.filter((part) => part !== 'body').join('.')
+          : undefined,
+        reason: translateValidationMessage(item.msg ?? 'неверное значение'),
+      }));
     } else {
       this.problems = [];
     }
   }
 }
 
+function translateValidationMessage(message: string): string {
+  const patterns: [RegExp, (m: RegExpMatchArray) => string][] = [
+    [/^Field required$/i, () => 'обязательное поле'],
+    [/^String should have at least (\d+) characters?$/i,
+      (m) => `не короче ${m[1]} символов`],
+    [/^String should have at most (\d+) characters?$/i,
+      (m) => `не длиннее ${m[1]} символов`],
+    [/^Input should be a valid boolean$/i, () => 'должно быть «да» или «нет»'],
+    [/^Input should be a valid integer$/i, () => 'должно быть целым числом'],
+    [/^Input should be a valid string$/i, () => 'должно быть текстом'],
+    [/^String should match pattern/i, () => 'недопустимое значение'],
+  ];
+  for (const [pattern, format] of patterns) {
+    const match = message.match(pattern);
+    if (match) return format(match);
+  }
+  return message;
+}
+
 function formatDetail(detail: unknown): string {
   if (typeof detail === 'string') return detail;
-  if (detail && typeof detail === 'object') {
-    const d = detail as Record<string, unknown>;
-    if (typeof d.error === 'string') return d.error;
-    if (Array.isArray(d.problems)) {
-      return d.problems
-        .map((p: { field?: string; reason: string }) =>
-          p.field ? `${p.field}: ${p.reason}` : p.reason)
-        .join('; ');
-    }
-    if (Array.isArray(d.reasons)) return d.reasons.join('; ');
+  if (!detail || typeof detail !== 'object') return '';
+  const root = detail as Record<string, unknown>;
+
+  // FastAPI: {"detail": [{"loc": ["body", "title"], "msg": "..."}]}
+  if (Array.isArray(root.detail)) {
+    const messages = root.detail.map((item) => {
+      if (!item || typeof item !== 'object') return String(item);
+      const entry = item as { loc?: unknown[]; msg?: string };
+      const field = Array.isArray(entry.loc)
+        ? entry.loc.filter((part) => part !== 'body').join('.')
+        : '';
+      const message = translateValidationMessage(entry.msg ?? 'неверное значение');
+      return field ? `${field}: ${message}` : message;
+    });
+    if (messages.length) return messages.join('; ');
   }
+
+  // Наш обработчик: {"error": "...", "problems": [{field, reason}]}
+  // или вложенный {"detail": {"error": "...", "problems": ["A-37: ..."]}}.
+  const nested = root.detail && typeof root.detail === 'object'
+    ? root.detail as Record<string, unknown>
+    : root;
+  if (Array.isArray(nested.problems)) {
+    const messages = nested.problems.map((item) => {
+      if (typeof item === 'string') return item;
+      if (!item || typeof item !== 'object') return String(item);
+      const entry = item as { field?: string; reason?: string; message?: string };
+      const text = translateValidationMessage(
+        entry.reason ?? entry.message ?? 'неверное значение',
+      );
+      return entry.field ? `${entry.field}: ${text}` : text;
+    }).filter(Boolean);
+    if (messages.length) return messages.join('; ');
+  }
+  if (typeof nested.error === 'string') {
+    if (Array.isArray(nested.reasons) && nested.reasons.length) {
+      return `${nested.error}: ${nested.reasons.join('; ')}`;
+    }
+    return nested.error;
+  }
+  if (typeof root.detail === 'string') return root.detail;
+  if (typeof root.message === 'string') return root.message;
+  if (Array.isArray(nested.reasons)) return nested.reasons.join('; ');
   return '';
 }
 
@@ -81,6 +142,11 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
     // чтобы интерфейс вернул пользователя на форму входа, а не показывал
     // пустые экраны с ошибками на каждой странице.
     setToken(null);
+    // Одного localStorage мало: состояние пользователя живёт в AuthProvider,
+    // и без события страница оставалась открытой с истёкшей сессией.
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('rnp:unauthorized'));
+    }
   }
 
   if (raw) {
@@ -331,6 +397,10 @@ export interface ProjectCard {
   };
   actions: TransitionAction[];
   can_edit: boolean;
+  can_assign_review: boolean;
+  can_decide: boolean;
+  decision_level: 'curator' | 'prorector' | 'rector' | 'council' | 'secretary' | null;
+  decision_authority_note: string | null;
   dates_fmt: { planned_start: string; planned_end: string };
 }
 
@@ -445,6 +515,7 @@ export interface Review {
   project_code?: string;
   project_title?: string;
   overdue?: boolean;
+  my_access?: 'expert' | 'authority';
 }
 
 export interface Decision {
@@ -524,6 +595,8 @@ export interface AuditEvent {
 }
 
 export interface Dashboard {
+  /** personal — только свои проекты; portfolio — весь портфель. */
+  scope?: 'portfolio' | 'personal';
   totals: {
     projects: number;
     active: number;
@@ -642,3 +715,345 @@ export interface PublicProject {
   }[];
   materials?: { title: string; url: string }[];
 }
+
+export interface PublicationSourceHealth {
+  id: string;
+  title: string;
+  auth_type: string;
+  enabled: number;
+  health: 'fresh' | 'stale' | 'never' | 'awaiting_file' | 'error' | 'degraded' | 'disabled' | 'not_configured' | 'paused';
+  configuration: string;
+  configuration_note: string | null;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  last_error_at: string | null;
+  last_error: string | null;
+  last_http_status: number | null;
+  consecutive_errors: number;
+  lag_seconds: number | null;
+  ttl_remaining_seconds: number | null;
+  open_conflicts: number;
+}
+
+export interface PublicationSourceRun {
+  id: string;
+  source_id: string;
+  connector: string;
+  trigger_type: string;
+  status: 'running' | 'success' | 'error' | 'skipped' | 'paused';
+  started_at: string;
+  finished_at: string | null;
+  request_count: number;
+  snapshot_count: number;
+  claim_count: number;
+  diff_count: number;
+  error: string | null;
+  actor_login: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface PublicationFileImport {
+  id: string;
+  source_id: string;
+  original_filename: string;
+  status: 'success' | 'partial' | 'error';
+  row_count: number;
+  accepted_count: number;
+  rejected_count: number;
+  errors: { row: number | string; reason: string }[];
+  imported_at: string;
+  snapshot_id: string | null;
+  idempotent?: boolean;
+  run?: PublicationSourceRun;
+}
+
+export const publicationSources = {
+  health: () => api<{ items: PublicationSourceHealth[]; generated_at: string; total: number }>(
+    '/api/publication-cycle/source-health'),
+  runs: () => api<{ items: PublicationSourceRun[] }>('/api/publication-cycle/runs?limit=50'),
+  imports: () => api<{ items: PublicationFileImport[] }>('/api/publication-cycle/imports?limit=50'),
+  run: (sourceId: string, body: Record<string, unknown>) => api<PublicationSourceRun>(
+    `/api/publication-cycle/connectors/${encodeURIComponent(sourceId)}/run`,
+    { method: 'POST', body }),
+  upload: (sourceId: string, form: FormData) => upload<PublicationFileImport>(
+    `/api/publication-cycle/imports/${encodeURIComponent(sourceId)}`, form),
+};
+
+export interface JournalClaim {
+  id: string;
+  value: unknown;
+  source_id: string;
+  source_title: string;
+  url: string | null;
+  retrieved_at: string;
+  freshness: string;
+  verified_by: string | null;
+}
+
+export interface JournalResolution {
+  entity_type: string;
+  entity_id: string;
+  field: string;
+  value: unknown;
+  claim_id: string | null;
+  source_id?: string;
+  source_title?: string;
+  url?: string | null;
+  retrieved_at?: string;
+  method?: string;
+  license_note?: string | null;
+  status: string;
+  freshness: string;
+  conflict: boolean;
+  conflict_status?: string | null;
+  source_count: number;
+  sources: string[];
+  claims: JournalClaim[];
+}
+
+export interface JournalIndexingCell {
+  key: string;
+  title: string;
+  value: unknown;
+  status: string;
+  freshness: string;
+  conflict: boolean;
+  source_count: number;
+  sources: string[];
+  claim_id: string | null;
+  claims?: JournalClaim[];
+}
+
+export interface JournalSummary {
+  id: string;
+  title: string;
+  issn_primary: string | null;
+  issn_electronic: string | null;
+  publisher: string | null;
+  country: string | null;
+  language: string | null;
+  updated_at: string;
+  indexing: JournalIndexingCell[];
+  metrics: Record<string, JournalResolution>;
+  apc: {
+    resolution: JournalResolution | null;
+    parsed: { value: number; currency: string | null } | null;
+    selected_field?: string;
+    options?: { field: string; value: number; currency: string | null; claim_id: string | null; source_id?: string }[];
+  };
+  oa: { is_oa: boolean; evidence?: JournalResolution[]; license?: JournalResolution; waiver?: JournalResolution; is_in_doaj?: JournalResolution };
+  review: { resolution: JournalResolution | null; days: number | null; process?: JournalResolution };
+  timeline: { publication_time?: JournalResolution };
+  risk_signals: { kind: string; evidence: unknown; status: string; source?: string }[];
+  badges: string[];
+}
+
+export interface JournalDetail extends JournalSummary {
+  identifiers: { id: string; scheme: string; value: string; claim_id: string | null }[];
+  subjects: { id: string; scheme: string; code: string; label: string; claim_id: string | null }[];
+  transparency: Record<string, JournalResolution>;
+  fields: Record<string, JournalResolution>;
+}
+
+export interface JournalFilters {
+  vak_codes: { code: string; label: string }[];
+  asjc_codes: { code: string; label: string }[];
+  quartiles: string[];
+  currencies: string[];
+  countries: string[];
+  languages: string[];
+}
+
+export interface JournalComparisonCell {
+  value: unknown;
+  status: string;
+  freshness: string;
+  conflict: boolean;
+  source_count: number;
+  sources: string[];
+  claim_id: string | null;
+  claims?: JournalClaim[];
+}
+
+export interface JournalComparison {
+  journals: { id: string; title: string }[];
+  criteria: { key: string; title: string; cells: Record<string, JournalComparisonCell> }[];
+  note: string;
+}
+
+export interface JournalSearchParams {
+  q?: string;
+  vak_code?: string;
+  asjc?: string;
+  quartile?: string;
+  oa?: boolean;
+  max_apc?: number;
+  apc_currency?: string;
+  max_review_days?: number;
+  country?: string;
+  language?: string;
+  sort?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ManuscriptAuthor {
+  id: string; person_id: string; full_name: string; work_place: string | null;
+  position: string | null; service_contact: string | null; orcid: string | null;
+  is_corresponding: number; approval_status: 'pending' | 'approved' | 'rejected';
+  approved_at: string | null; sort_order: number;
+}
+
+export interface ManuscriptVersion {
+  id: string; manuscript_id: string; version_no: number; label: string;
+  original_filename: string; sha256: string; mime_type: string; size_bytes: number;
+  is_anonymized: number; anonymization_status: 'not_checked' | 'passed' | 'failed';
+  can_anonymize?: boolean; created_by: string; created_at: string;
+}
+
+export interface ManuscriptTask {
+  id: string; kind: string; title: string; due_at: string | null;
+  status: 'open' | 'done' | 'cancelled'; completed_at: string | null;
+}
+
+export interface ManuscriptEvent {
+  id: string; action: string; from_status: string | null; to_status: string | null;
+  comment: string | null; actor_login: string | null; created_at: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface ManuscriptDetail {
+  id: string; title: string; abstract: string | null; article_type: string; language: string;
+  journal_id: string | null; project_id: string | null; grant_id: string | null;
+  status: string; status_title: string; round: number; current_version_id: string | null;
+  locked_version_id: string | null; double_blind: number; doi: string | null;
+  published_at: string | null; indexing_evidence: string | null;
+  created_by: string; created_at: string; updated_at: string;
+  can_edit: boolean; submission_ready: { ready: boolean; reasons: string[] };
+  allowed_actions: { action: string; title: string; to: string; to_title: string }[];
+  authors: ManuscriptAuthor[]; versions: ManuscriptVersion[]; events: ManuscriptEvent[];
+  tasks: ManuscriptTask[];
+  submissions: { id: string; round: number; external_id: string | null; status: string;
+                 submitted_at: string; decision: string | null; revision_due: string | null }[];
+  cascade: { id: string; round: number; code: string; title: string; status: 'open' | 'done';
+             completed_at: string | null; comment: string | null }[];
+}
+
+export interface ManuscriptListItem {
+  id: string; title: string; status: string; status_title: string; round: number;
+  journal_id: string | null; project_id: string | null; updated_at: string;
+  authors_count: number; open_tasks: number; can_edit: boolean;
+}
+
+export interface AnonymizationReport {
+  version_id: string; passed: boolean;
+  findings: { kind: string; value: string; severity: string; start: number; context: string }[];
+  anonymized_text: string;
+}
+
+export interface ManuscriptDiff {
+  version_id: string; other_version_id: string | null; changed: boolean;
+  added_lines: number; removed_lines: number; truncated: boolean; unified_diff: string;
+}
+
+export const manuscripts = {
+  definition: () => api<{ statuses: { code: string; title: string }[];
+                          actions: { action: string; from: string[]; to: string; title: string }[] }>(
+    '/api/publication-cycle/manuscripts/definition'),
+  list: (params: Record<string, string | boolean | number> = {}) => {
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => search.set(key, String(value)));
+    const suffix = search.toString();
+    return api<{ items: ManuscriptListItem[]; total: number }>(
+      `/api/publication-cycle/manuscripts${suffix ? `?${suffix}` : ''}`);
+  },
+  get: (id: string) => api<ManuscriptDetail>(`/api/publication-cycle/manuscripts/${encodeURIComponent(id)}`),
+  create: (body: Record<string, unknown>) => api<ManuscriptDetail>(
+    '/api/publication-cycle/manuscripts', { method: 'POST', body }),
+  update: (id: string, body: Record<string, unknown>) => api<ManuscriptDetail>(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  addAuthor: (id: string, body: Record<string, unknown>) => api<ManuscriptDetail>(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/authors`, { method: 'POST', body }),
+  approve: (id: string, authorId: string, approved: boolean) => api<ManuscriptDetail>(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/authors/${encodeURIComponent(authorId)}/approve?approved=${approved}`,
+    { method: 'POST' }),
+  upload: (id: string, form: FormData) => upload<ManuscriptVersion>(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/versions`, form),
+  anonymize: (id: string, versionId: string) => api<AnonymizationReport>(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/anonymize`,
+    { method: 'POST' }),
+  diff: (id: string, versionId: string, otherVersionId?: string) => {
+    const suffix = otherVersionId ? `?other_version_id=${encodeURIComponent(otherVersionId)}` : '';
+    return api<ManuscriptDiff>(`/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/diff${suffix}`);
+  },
+  download: (id: string, versionId: string, anonymized = false) => download(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/download?anonymized=${anonymized}`,
+    anonymized ? 'anonymized.txt' : 'manuscript'),
+  transition: (id: string, body: Record<string, unknown>) => api<ManuscriptDetail>(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/transitions`, { method: 'POST', body }),
+  completeCascade: (id: string, itemId: string, comment: string) => api<ManuscriptDetail>(
+    `/api/publication-cycle/manuscripts/${encodeURIComponent(id)}/cascade/items/${encodeURIComponent(itemId)}/complete?comment=${encodeURIComponent(comment)}`,
+    { method: 'POST' }),
+};
+
+export interface RequirementRule {
+  id: string; type: string; title: string; severity: string; params: Record<string, unknown>;
+  fix_hint: string; source_quote: string;
+}
+
+export interface RequirementSet {
+  id: string; journal_id: string; version: string; title: string; status: string;
+  source_claim_id: string; source_snapshot_id: string; source_url: string | null;
+  source_title: string | null; source_retrieved_at: string | null;
+  rules: RequirementRule[]; created_at: string; published_at: string | null;
+}
+
+export interface ComplianceCheck {
+  id: string; rule_id: string; title: string; severity: string; result: string;
+  evidence: Record<string, unknown>; fix_hint: string | null;
+  requirement_version: string; source_claim_id: string; source_snapshot_id: string;
+  source_url: string | null; source_title: string | null; rule_source_quote: string | null;
+  rule_json?: string | null; rule?: RequirementRule;
+}
+
+export interface ComplianceReport {
+  id: string; manuscript_id: string; version_id: string; requirement_set_id: string;
+  status: string; passed: boolean; blocker_count: number; warning_count: number; info_count: number;
+  summary: Record<string, unknown>; created_at: string; checks: ComplianceCheck[];
+}
+
+export const compliance = {
+  ruleTypes: () => api<{ items: { type: string; title: string; severity: string; params: Record<string, unknown>; fix: string }[]; total: number }>(
+    '/api/publication-cycle/compliance/rule-types'),
+  listRequirements: (journalId: string) => api<{ items: RequirementSet[] }>(
+    `/api/publication-cycle/compliance/journals/${encodeURIComponent(journalId)}/requirements`),
+  createRequirements: (journalId: string, body: Record<string, unknown>) => api<RequirementSet>(
+    `/api/publication-cycle/compliance/journals/${encodeURIComponent(journalId)}/requirements`,
+    { method: 'POST', body }),
+  publishRequirements: (id: string) => api<RequirementSet>(
+    `/api/publication-cycle/compliance/requirements/${encodeURIComponent(id)}/publish`, { method: 'POST' }),
+  run: (manuscriptId: string, versionId: string, setId: string) => api<ComplianceReport>(
+    `/api/publication-cycle/compliance/manuscripts/${encodeURIComponent(manuscriptId)}/compliance`,
+    { method: 'POST', body: { version_id: versionId, requirement_set_id: setId } }),
+  listReports: (manuscriptId: string) => api<{ items: Omit<ComplianceReport, 'checks'>[] }>(
+    `/api/publication-cycle/compliance/manuscripts/${encodeURIComponent(manuscriptId)}/compliance`),
+  getReport: (id: string) => api<ComplianceReport>(
+    `/api/publication-cycle/compliance/reports/${encodeURIComponent(id)}`),
+};
+
+export const journals = {
+  filters: () => api<JournalFilters>('/api/publication-cycle/journals/filters'),
+  list: (params: JournalSearchParams = {}) => {
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '' && value !== false) search.set(key, String(value));
+    });
+    const suffix = search.toString();
+    return api<{ items: JournalSummary[]; total: number; limit: number; offset: number; note: string }>(
+      `/api/publication-cycle/journals${suffix ? `?${suffix}` : ''}`);
+  },
+  get: (id: string) => api<JournalDetail>(`/api/publication-cycle/journals/${encodeURIComponent(id)}`),
+  compare: (ids: string[]) => api<JournalComparison>('/api/publication-cycle/journals/compare', {
+    method: 'POST', body: { ids },
+  }),
+};

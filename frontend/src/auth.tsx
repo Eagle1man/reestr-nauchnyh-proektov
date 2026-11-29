@@ -55,6 +55,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  // 401 из любого запроса — сессия истекла. Возвращаемся на форму входа,
+  // иначе страница остаётся открытой, а каждое действие молча падает.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setUser(null);
+      setMatrix(null);
+      setPerson(null);
+    };
+    window.addEventListener('rnp:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('rnp:unauthorized', onUnauthorized);
+  }, []);
+
   const login = useCallback(async (loginValue: string, password: string) => {
     const data = await auth.login(loginValue, password);
     setToken(data.token);

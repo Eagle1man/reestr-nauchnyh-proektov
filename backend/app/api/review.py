@@ -20,11 +20,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from .. import audit
-from ..access import attach_relations, can_be_expert, can_view_project, conflict_reasons
+from ..access import (
+    attach_relations, can_be_expert, can_view_project, conflict_reasons,
+    decision_authority,
+)
 from ..db import execute, query, query_one, scalar
 from ..domain.taxonomy import (
-    RECOMMENDATIONS, REVIEW_BLOCKS, ROLE_PRORECTOR, ROLE_SECRETARY, ROLE_SYSADMIN,
-    SLA_DAYS, STATUS_TITLES,
+    RECOMMENDATIONS, REVIEW_BLOCKS, ROLE_PRORECTOR, ROLE_SECRETARY,
+    ROLE_SYSADMIN, SLA_DAYS, STATUS_TITLES,
 )
 from ..utils import add_working_days, fmt_date, new_id, now_iso, today_msk
 from .deps import CurrentActor, Pagination
@@ -47,6 +50,16 @@ def _require_edit(project_id: str, actor):
             ROLE_SECRETARY, ROLE_PRORECTOR, ROLE_SYSADMIN} or scoped.is_curator_of_project):
         raise HTTPException(status_code=403,
                             detail="Операция недоступна вашей роли на этом проекте")
+    return scoped
+
+
+def _require_assign_review(project_id: str, actor):
+    """Кто вправе назначать эксперта (FR-14): секретарь, проректор, куратор."""
+    scoped = attach_relations(actor, project_id)
+    if not (scoped.has(ROLE_SECRETARY, ROLE_SYSADMIN, ROLE_PRORECTOR)
+            or scoped.is_curator_of_project):
+        raise HTTPException(status_code=403,
+                            detail="Назначение эксперта: секретарь, проректор или куратор")
     return scoped
 
 
@@ -136,15 +149,27 @@ def list_reviews(project_id: str, actor: CurrentActor,
     return {"items": [_review_dict(r) for r in rows]}
 
 
+@router.get("/projects/{project_id}/review-candidates")
+def review_candidates(project_id: str, actor: CurrentActor):
+    """Кого можно назначить экспертом: активная учётная запись и нет конфликта."""
+    _project_or_404(project_id)
+    _require_assign_review(project_id, actor)
+    rows = query(
+        "SELECT p.id, p.full_name, p.position FROM persons p"
+        " JOIN users u ON u.person_id = p.id"
+        " WHERE p.archived_at IS NULL AND u.is_active = 1 AND u.archived_at IS NULL"
+        " GROUP BY p.id, p.full_name, p.position ORDER BY p.full_name"
+    )
+    items = [dict(row) for row in rows
+             if not expert_conflicts(project_id, row["id"])]
+    return {"items": items, "total": len(items)}
+
+
 @router.post("/projects/{project_id}/reviews", status_code=201)
 def assign_review(project_id: str, body: ReviewAssign, actor: CurrentActor):
     """Назначение эксперта (FR-14). Секретарь назначает, проверяя конфликт интересов."""
     project = _project_or_404(project_id)
-    scoped = _require_edit(project_id, actor)
-    if not (scoped.has(ROLE_SECRETARY, ROLE_SYSADMIN, ROLE_PRORECTOR)
-            or scoped.is_curator_of_project):
-        raise HTTPException(status_code=403,
-                            detail="Назначение эксперта: секретарь, проректор или куратор")
+    _require_assign_review(project_id, actor)
     if query_one("SELECT id FROM persons WHERE id = ? AND archived_at IS NULL",
                  (body.expert_person_id,)) is None:
         raise HTTPException(status_code=404, detail="Профиль эксперта не найден")
@@ -419,9 +444,11 @@ def list_decisions(project_id: str, actor: CurrentActor):
 def create_decision(project_id: str, body: DecisionBody, actor: CurrentActor):
     """Регистрация решения. A-64: решение не создаётся без основания."""
     project = _project_or_404(project_id)
-    scoped = _require_edit(project_id, actor)
+    # Право на решение — не право на правку карточки: научный совет принимает
+    # решение, хотя карточку не редактирует; секретарь карточку правит, но
+    # решение не принимает (п.4.2). Поэтому проверяем именно полномочие.
+    scoped = attach_relations(actor, project_id)
 
-    from ..access import decision_authority
     expected, note = decision_authority(scoped, project_id)
     if expected is None:
         raise HTTPException(status_code=403,

@@ -412,10 +412,9 @@ def test_risk_constants_match_specification():
     assert required_response("red")["action"].startswith("Проректор")
 
 
-def test_recompute_via_api_marks_milestone_overdue(api, make_project, users,
-                                                   make_milestone, ago):
-    """FR-13: просрочка формируется автоматически при пересчёте (статус точки
-    меняется в «просрочена», статус проекта — нет)."""
+def test_recompute_via_api_detects_overdue_without_changing_milestone_status(
+        api, make_project, users, make_milestone, ago):
+    """FR-13: просрочка вычисляется автоматически, но статус точки не меняется."""
     project = make_project(status=ST_ACTIVE)
     milestone = make_milestone(project["id"],
                                responsible_person_id=users["leader1"].person_id,
@@ -425,5 +424,7 @@ def test_recompute_via_api_marks_milestone_overdue(api, make_project, users,
     card = api.get(f"/api/projects/{project['id']}", login="leader1").json()
     assert card["risk"]["level"] == RISK_YELLOW
     assert scalar("SELECT status FROM milestones WHERE id = ?",
-                  (milestone["id"],), "") == "overdue"
+                  (milestone["id"],), "") == "planned"
+    items = api.get(f"/api/projects/{project['id']}/milestones", login="leader1").json()
+    assert items["items"][0]["is_overdue"] is True
     assert card["status"] == ST_ACTIVE

@@ -1,0 +1,10 @@
+[Unit]
+Description=Еженедельная проверка discontinued/hijacked источников публикаций
+
+[Timer]
+OnCalendar=Sun *-*-* 05:13:00
+RandomizedDelaySec=1800
+Persistent=true
+
+[Install]
+WantedBy=timers.target

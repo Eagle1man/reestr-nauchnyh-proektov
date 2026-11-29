@@ -14,6 +14,7 @@ const TABS = [
   { to: '/science', label: 'Публикации', key: 'publications', end: true },
   { to: '/science/venues', label: 'Издания', key: 'venues', end: false },
   { to: '/science/participants', label: 'Участники', key: 'participants', end: false },
+  { to: '/science/authors', label: 'Показатели авторов', key: 'authors', end: true },
   { to: '/science/topic', label: 'Тема и оценка', key: 'topic', end: false },
 ] as const;
 
@@ -45,8 +46,8 @@ export function ScienceHead({ notice, description }: {
         ))}
       </nav>
       {notice && (
-        <Alert kind="warn">
-          <strong>Демонстрационные данные.</strong> {notice}
+        <Alert kind="info">
+          <strong>Данные раздела.</strong> {notice}
         </Alert>
       )}
     </>

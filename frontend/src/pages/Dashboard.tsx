@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, DeadlineItem, Dashboard } from '../api';
 import { Alert, Badge, Empty, ErrorAlert, Spinner, Stat } from '../components/ui';
 import { riskTone } from '../format';
+import { deadlineLabel, Grant } from '../grants';
 
 const SEVERITY_TONE: Record<string, string> = {
   critical: 'red', high: 'yellow', normal: 'neutral',
@@ -17,6 +18,7 @@ const SEVERITY_TITLE: Record<string, string> = {
 export default function DashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [upcomingGrants, setUpcomingGrants] = useState<Grant[]>([]);
 
   useEffect(() => {
     void api<Dashboard>('/api/dashboard')
@@ -24,23 +26,42 @@ export default function DashboardPage() {
       .catch(setError);
   }, []);
 
+  useEffect(() => {
+    void api<{ items: Grant[] }>('/api/grants/upcoming?limit=5')
+      .then((response) => setUpcomingGrants(response.items))
+      .catch(() => setUpcomingGrants([]));
+  }, []);
+
   if (error) return <ErrorAlert error={error} />;
   if (!data) return <Spinner />;
+
+  const personal = data.scope === 'personal';
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Панель портфеля</h1>
+          <h1>{personal ? 'Мои проекты' : 'Панель портфеля'}</h1>
           <p>
-            Сводные показатели и вопросы, требующие решения. Данные на{' '}
-            {data.generated_at}.
+            {personal
+              ? 'Сводка по проектам, в которых вы участвуете, курируете программу или проводите экспертизу.'
+              : 'Сводные показатели и вопросы, требующие решения.'}{' '}
+            Данные на {data.generated_at}.
           </p>
         </div>
-        <Link className="btn btn--secondary" to="/reports/risks">
-          Отчёт по рискам
-        </Link>
+        {!personal && (
+          <Link className="btn btn--secondary" to="/reports/risks">
+            Отчёт по рискам
+          </Link>
+        )}
       </div>
+
+      {personal && data.totals.projects === 0 && (
+        <Alert kind="info">
+          У вас пока нет проектов, в которых вы участвуете. Создайте проект в
+          разделе «Проекты» — после этого здесь появится сводка по нему.
+        </Alert>
+      )}
 
       <div className="grid grid--4" style={{ marginBottom: 14 }}>
         <Stat value={data.totals.projects} label="Проектов в портфеле" />
@@ -146,6 +167,35 @@ export default function DashboardPage() {
                     </td>
                     <td>{q.question}</td>
                     <td className="small nowrap">{q.who}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <h2 className="card__title">
+          Ближайшие гранты <Link to="/grants">открыть навигатор</Link>
+        </h2>
+        {upcomingGrants.length === 0 ? (
+          <Empty>Открытых конкурсов пока нет.</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                {upcomingGrants.map((grant) => (
+                  <tr key={grant.id}>
+                    <td className="nowrap">
+                      <Badge tone={grant.days_left != null && grant.days_left <= 30 ? 'yellow' : 'green'}>
+                        {deadlineLabel(grant.days_left)}
+                      </Badge>
+                    </td>
+                    <td>
+                      <Link to="/grants">{grant.title}</Link>
+                      <div className="small muted">{grant.funder}</div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

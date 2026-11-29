@@ -205,6 +205,8 @@ export interface ReportOptions {
   baseUrl?: string;
   serverErrors?: unknown;
   extra?: string;
+  /** Тип обращения: ошибка, предложение, вопрос или другое. */
+  kind?: 'error' | 'idea' | 'question' | 'other';
 }
 
 /**
@@ -217,7 +219,13 @@ export function buildReport(options: ReportOptions = {}): string {
   const entries = recentErrors();
   const lines: string[] = [];
 
-  lines.push('ОШИБКА В РЕЕСТРЕ НАУЧНЫХ ПРОЕКТОВ');
+  const titles: Record<string, string> = {
+    error: 'ОШИБКА В РЕЕСТРЕ НАУЧНЫХ ПРОЕКТОВ',
+    idea: 'ПРЕДЛОЖЕНИЕ ПО РЕЕСТРУ НАУЧНЫХ ПРОЕКТОВ',
+    question: 'ВОПРОС ПО РЕЕСТРУ НАУЧНЫХ ПРОЕКТОВ',
+    other: 'ОБРАЩЕНИЕ ПО РЕЕСТРУ НАУЧНЫХ ПРОЕКТОВ',
+  };
+  lines.push(titles[options.kind ?? 'error'] ?? titles.other);
   lines.push('='.repeat(52));
   lines.push(`Когда собрано: ${new Date().toLocaleString('ru-RU')}`);
   if (options.baseUrl) lines.push(`Адрес системы: ${options.baseUrl}`);
@@ -227,7 +235,13 @@ export function buildReport(options: ReportOptions = {}): string {
   lines.push('');
 
   if (!entries.length) {
-    lines.push('Ошибок не зафиксировано. Опишите, что делали и что увидели.');
+    lines.push(
+      options.kind === 'idea'
+        ? 'Ошибок не зафиксировано. Опишите предложение.'
+        : options.kind === 'question'
+          ? 'Ошибок не зафиксировано. Опишите вопрос.'
+          : 'Ошибок не зафиксировано. Опишите, что делали и что увидели.',
+    );
   } else {
     entries.forEach((entry, index) => {
       lines.push(`${index + 1}. [${entry.kind}] ${entry.message}`);
@@ -256,12 +270,12 @@ export function buildReport(options: ReportOptions = {}): string {
     lines.push('');
   }
 
-  lines.push('Как это отправлять: скопируйте текст и пришлите разработчику.');
+  lines.push('Отчёт можно отправить в систему, скопировать или приложить к задаче.');
   return lines.join('\n');
 }
 
 /** Тема письма: сразу видно, от кого отчёт. */
 export function mailtoLink(report: string): string {
-  const subject = 'Ошибка в реестре научных проектов';
+  const subject = 'Обращение по реестру научных проектов';
   return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(report)}`;
 }

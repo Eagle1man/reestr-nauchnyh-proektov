@@ -82,6 +82,7 @@ export interface SciDecision {
   analyzed_at: string | null;
   expert_at: string | null;
   expert_note?: string;
+  expert_name?: string | null;
   machine?: SciMachineAnswer | null;
 }
 
@@ -107,7 +108,9 @@ export interface SciPublication {
   source_record_id: string;
   imported_at: string;
   abstract_ru: string | null;
+  abstract_en?: string | null;
   keywords_ru: string[];
+  keywords_en?: string[];
   authors: SciAuthor[];
   topic: SciDecision;
   category_title: string;
@@ -162,6 +165,7 @@ export interface SciStats {
   submitted: number;
   unique_works_total: number;
   without_abstract: number;
+  real_without_abstract: number;
   authors_total: number;
   direct_confirmed: number;
   with_enough_data: number;
@@ -180,8 +184,55 @@ export interface SciStats {
   demo_with_decisions: number;
 }
 
+export interface SciPublicationSummary {
+  id: string;
+  type: string;
+  title_ru: string;
+  title_en: string | null;
+  year: number;
+  doi: string | null;
+  edn: string | null;
+  scopus_eid?: string | null;
+  venue_title: string | null;
+  stage: SciStage;
+  stage_title: string;
+  source_kind: SciSourceKind;
+  source_kind_title: string;
+  needs_author: boolean;
+  category_title: string;
+  topic_state_title: string;
+  authors: { name: string }[];
+}
+
+export interface SciElibraryAuthor {
+  author_id: string;
+  org_id: string;
+  person_id: string | null;
+  name: string;
+  spin: string | null;
+  documents: number;
+  citations: number;
+  h_index: number;
+  collected_at: string;
+  profile_url: string;
+}
+
+export interface SciElibraryAuthorsResponse {
+  items: SciElibraryAuthor[];
+  total: number;
+  summary: {
+    authors: number;
+    documents: number;
+    citations: number;
+    h_index_max: number;
+    updated_at: string | null;
+  };
+  limit: number;
+  offset: number;
+}
+
 export interface SciListResponse {
-  items: SciPublication[];
+  items: SciPublicationSummary[];
   total: number;
   stats: SciStats;
   demo_notice?: string;
@@ -232,6 +283,7 @@ export interface SciTopicResponse {
   passport: SciPassport;
   stats: SciStats;
   demo_notice?: string;
+  can_decide_topic: boolean;
 }
 
 /** Подтверждение авторства: источник записи, автор или координатор (D-03). */
