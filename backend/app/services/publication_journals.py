@@ -488,6 +488,17 @@ def _apc_resolution(resolutions: dict[str, dict]) -> dict | None:
     return options[0]["resolution"] if options else None
 
 
+def _converted_apc(options: list[dict]) -> dict:
+    from ..services import publication_currency
+    converted = []
+    for option in options:
+        result = publication_currency.convert(option.get("value"), option.get("currency"), "RUB")
+        converted.append({"field": option["field"], "original": option,
+                          "result": result})
+    return {"to": "RUB", "options": converted,
+            "usable": any(item["result"].get("usable") for item in converted)}
+
+
 def _oa_evidence(resolutions: dict[str, dict], entity_id: str | None = None) -> list[dict]:
     evidence = []
     for field in ("is_oa", "is_in_doaj", "doaj_listed", "license"):
@@ -591,7 +602,8 @@ def _summary(row, resolutions: dict[str, dict]) -> dict:
                              "currency": option["currency"],
                              "claim_id": option["resolution"].get("claim_id"),
                              "source_id": option["resolution"].get("source_id")}
-                            for option in apc_options]},
+                            for option in apc_options],
+                "converted": _converted_apc(apc_options)},
         "oa": {"is_oa": _oa_value(resolutions, entity_id),
                "evidence": _oa_evidence(resolutions, entity_id),
                "license": resolutions.get("license"), "waiver": resolutions.get("waiver"),
@@ -627,7 +639,10 @@ def get_journal(journal_id: str) -> dict:
     return summary
 
 
-def _fts_query(value: str) -> str:
+def _fts_query(value: str, expand_terms: bool = False) -> str:
+    if expand_terms:
+        from ..services import publication_terms
+        return publication_terms.fts_query(value)
     tokens = re.findall(r"[^\W_]+", value or "", flags=re.UNICODE)
     return " AND ".join(f'"{token}"*' for token in tokens[:20])
 
@@ -635,11 +650,12 @@ def _fts_query(value: str) -> str:
 def search_journals(*, q: str = "", vak_code: str = "", asjc: str = "", quartile: str = "",
                     oa: bool | None = None, max_apc: float | None = None,
                     apc_currency: str = "EUR", max_review_days: float | None = None,
-                    country: str = "", language: str = "", sort: str = "title",
+                    country: str = "", language: str = "",
+                    sort: str = "title", expand_terms: bool = False,
                     limit: int = 50, offset: int = 0) -> dict:
     clauses = ["1=1"]
     params: list[Any] = []
-    fts = _fts_query(q)
+    fts = _fts_query(q, expand_terms)
     if fts:
         clauses.append("j.id IN (SELECT id FROM publication_journal_fts"
                        " WHERE publication_journal_fts MATCH ?)")
@@ -705,7 +721,7 @@ def search_journals(*, q: str = "", vak_code: str = "", asjc: str = "", quartile
     return {"items": items[offset:offset + limit], "total": total,
             "limit": limit, "offset": offset, "sort": sort,
             "note": "Сортировка не является рейтингом. APC сравнивается только в одной валюте; "
-                    "конвертация по ЦБ появится в M7."}
+                    "конвертация по курсу ЦБ доступна в карточке через M6."}
 
 
 def filters() -> dict:

@@ -840,6 +840,10 @@ export interface JournalSummary {
     parsed: { value: number; currency: string | null } | null;
     selected_field?: string;
     options?: { field: string; value: number; currency: string | null; claim_id: string | null; source_id?: string }[];
+    converted?: {
+      to: string; usable: boolean;
+      options: { field: string; original: { value: number; currency: string | null }; result: Record<string, unknown> }[];
+    };
   };
   oa: { is_oa: boolean; evidence?: JournalResolution[]; license?: JournalResolution; waiver?: JournalResolution; is_in_doaj?: JournalResolution };
   review: { resolution: JournalResolution | null; days: number | null; process?: JournalResolution };
@@ -893,8 +897,37 @@ export interface JournalSearchParams {
   country?: string;
   language?: string;
   sort?: string;
+  expand_terms?: boolean;
   limit?: number;
   offset?: number;
+}
+
+export interface TermExpansion {
+  query: string;
+  tokens: string[];
+  groups: { token: string; variants: string[]; translated: boolean }[];
+  dictionary_version: string;
+  source: string;
+  note: string;
+}
+
+export interface CurrencyRate {
+  usable: boolean; code: string; rate?: number; reason?: string;
+  identity?: boolean; claim_id?: string; source_title?: string;
+  url?: string | null; retrieved_at?: string; date?: string;
+}
+
+export interface RankFactor {
+  key: string; weight: number; weight_claim_id: string; raw: Record<string, unknown>;
+  normalized: number | null; contribution: number | null; status: string;
+  explanation: string; claim_ids: string[];
+}
+
+export interface RankResponse {
+  profile: { profile_id: string; title: string; weights: Record<string, number>; source_claim_ids: string[] };
+  items: { journal_id: string; title: string; score: number | null; coverage: number;
+           factors: RankFactor[]; missing_factors: string[] }[];
+  note: string;
 }
 
 export interface ManuscriptAuthor {
@@ -1056,4 +1089,15 @@ export const journals = {
   compare: (ids: string[]) => api<JournalComparison>('/api/publication-cycle/journals/compare', {
     method: 'POST', body: { ids },
   }),
+  terms: (q: string) => api<TermExpansion>(
+    `/api/publication-cycle/journals/terms?q=${encodeURIComponent(q)}`),
+  currencyRate: (code: string) => api<CurrencyRate>(
+    `/api/publication-cycle/currencies/rates?code=${encodeURIComponent(code)}`),
+  apcConversion: (id: string, to = 'RUB') => api<{
+    journal_id: string; to: string;
+    options: { field: string; original: { value: number; currency: string | null }; result: Record<string, unknown> }[];
+    usable: boolean;
+  }>(`/api/publication-cycle/journals/${encodeURIComponent(id)}/apc/conversion?to=${to}`),
+  rank: (body: { profile_id: string; ids: string[]; terms?: string; budget_rub?: number }) =>
+    api<RankResponse>('/api/publication-cycle/journals/rank', { method: 'POST', body }),
 };

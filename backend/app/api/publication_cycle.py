@@ -21,8 +21,9 @@ from ..access import AccessDenied
 from ..config import settings
 from ..db import execute, query, query_one, transaction
 from ..domain.taxonomy import ROLE_PRORECTOR, ROLE_SECRETARY, ROLE_SYSADMIN
-from ..services import publication_journals as journal_catalog
-from ..services import publication_sources as source_etl
+from ..services import publication_currency, publication_journals as journal_catalog
+from ..services import publication_ranking, publication_sources as source_etl
+from ..services import publication_terms
 from ..utils import new_id, now_iso
 from .deps import CurrentActor
 
@@ -30,7 +31,7 @@ router = APIRouter(prefix="/api/publication-cycle", tags=["Подбор журн
 
 MANAGE_ROLES = {ROLE_SECRETARY, ROLE_PRORECTOR, ROLE_SYSADMIN}
 ENTITY_TYPES = ("journal", "manuscript", "publication", "author", "grant", "source",
-                "organization", "currency")
+                "organization", "currency", "profile")
 
 
 class SnapshotBody(BaseModel):
@@ -77,6 +78,13 @@ class ConnectorRunBody(BaseModel):
 
 class JournalCompareBody(BaseModel):
     ids: list[str] = Field(min_length=2, max_length=4)
+
+
+class JournalRankBody(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=50)
+    ids: list[str] = Field(min_length=1, max_length=8)
+    terms: str = Field(default="", max_length=500)
+    budget_rub: float | None = Field(default=None, ge=0)
 
 
 def _loads(value: str | None, default):
@@ -472,6 +480,42 @@ def compare_journals(body: JournalCompareBody, actor: CurrentActor):
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
+@router.get("/currencies/rates")
+def currency_rate(actor: CurrentActor, code: str = Query(default="EUR", min_length=3, max_length=3)):
+    return publication_currency.rate(code)
+
+
+@router.get("/journals/terms")
+def journal_terms(actor: CurrentActor, q: str = Query(default="", max_length=500)):
+    return publication_terms.expand(q)
+
+
+@router.get("/journals/{journal_id}/apc/conversion")
+def journal_apc_conversion(actor: CurrentActor, journal_id: str,
+                           to: str = Query(default="RUB", pattern="^[A-Z]{3}$")):
+    try:
+        journal = journal_catalog.get_journal(journal_id)
+    except journal_catalog.JournalNotFound:
+        raise HTTPException(status_code=404, detail="Журнал не найден") from None
+    converted = []
+    for option in journal.get("apc", {}).get("converted", {}).get("options", []):
+        converted.append({"field": option["field"], "original": option["original"],
+                          "result": publication_currency.convert(
+                              option["original"]["value"], option["original"]["currency"], to)})
+    return {"journal_id": journal["id"], "to": to, "options": converted,
+            "usable": any(item["result"].get("usable") for item in converted)}
+
+
+@router.post("/journals/rank")
+def rank_journals(body: JournalRankBody, actor: CurrentActor):
+    try:
+        return publication_ranking.rank(body.profile_id, body.ids, body.terms, body.budget_rub)
+    except publication_ranking.RankingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+    except journal_catalog.JournalNotFound:
+        raise HTTPException(status_code=404, detail="Один из журналов не найден") from None
+
+
 @router.get("/journals")
 def list_journals(
     actor: CurrentActor,
@@ -486,6 +530,7 @@ def list_journals(
     country: str = Query(default="", max_length=100),
     language: str = Query(default="", max_length=100),
     sort: str = Query(default="title", pattern="^(title|newest|apc|review)$"),
+    expand_terms: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ):
@@ -493,7 +538,7 @@ def list_journals(
         q=q, vak_code=vak_code, asjc=asjc, quartile=quartile, oa=oa,
         max_apc=max_apc, apc_currency=apc_currency,
         max_review_days=max_review_days, country=country, language=language,
-        sort=sort, limit=limit, offset=offset,
+        sort=sort, expand_terms=expand_terms, limit=limit, offset=offset,
     )
 
 

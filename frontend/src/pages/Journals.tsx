@@ -9,6 +9,7 @@ import {
   JournalResolution,
   JournalSearchParams,
   JournalSummary,
+  RankResponse,
   RequirementSet,
   compliance,
   journals,
@@ -139,9 +140,11 @@ export default function JournalsPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [comparison, setComparison] = useState<JournalComparison | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [termExpansion, setTermExpansion] = useState<{ groups: { token: string; variants: string[]; translated: boolean }[]; dictionary_version: string } | null>(null);
   const [form, setForm] = useState({
     q: '', vak_code: '', asjc: '', quartile: '', oa: false, maxApc: '',
     currency: 'EUR', maxReview: '', country: '', language: '', sort: 'title',
+    expand_terms: false,
   });
 
   const search = useCallback(async (params: JournalSearchParams = {}) => {
@@ -171,6 +174,12 @@ export default function JournalsPage() {
     if (form.maxApc !== '') params.max_apc = Number(form.maxApc);
     if (form.maxApc !== '' || form.sort === 'apc') params.apc_currency = form.currency;
     if (form.maxReview !== '') params.max_review_days = Number(form.maxReview);
+    if (form.expand_terms) params.expand_terms = true;
+    if (form.expand_terms && form.q.trim()) {
+      void journals.terms(form.q).then(setTermExpansion).catch(setError);
+    } else {
+      setTermExpansion(null);
+    }
     void search(params);
   }
 
@@ -262,7 +271,7 @@ export default function JournalsPage() {
                 <input type="number" min={0} step="0.01" value={form.maxApc}
                   onChange={(e) => setForm({ ...form, maxApc: e.target.value })} />
               </Field>
-              <Field label="Валюта APC" hint="Без конвертации; курс ЦБ будет в M7">
+              <Field label="Валюта APC" hint="Сравнение только в одной валюте; конвертация по ЦБ — в карточке">
                 <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
                   {(filters?.currencies.length ? filters.currencies : ['EUR', 'USD', 'RUB']).map((item) => (
                     <option key={item} value={item}>{item}</option>
@@ -278,6 +287,18 @@ export default function JournalsPage() {
               <input type="checkbox" checked={form.oa} onChange={(e) => setForm({ ...form, oa: e.target.checked })} />
               Только открытый доступ
             </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={form.expand_terms}
+                onChange={(e) => setForm({ ...form, expand_terms: e.target.checked })} />
+              Расширять поиск ru/en по локальному словарю
+            </label>
+            {termExpansion && (
+              <p className="small muted">
+                Словарь {termExpansion.dictionary_version}: {' '}
+                {termExpansion.groups.filter((group) => group.translated)
+                  .map((group) => `${group.token} → ${group.variants.join(', ')}`).join('; ') || 'совпадений нет'}
+              </p>
+            )}
             <Field label="Сортировка" hint="Это порядок вывода, не рейтинг">
               <select value={form.sort} onChange={(e) => setForm({ ...form, sort: e.target.value })}>
                 <option value="title">По названию</option>
@@ -332,7 +353,7 @@ export default function JournalsPage() {
       )}
 
       {tab === 'compare' && (
-        <ComparisonView comparison={comparison} onSearch={() => setTab('search')} />
+        <ComparisonView comparison={comparison} ids={selected} onSearch={() => setTab('search')} />
       )}
     </>
   );
@@ -376,6 +397,15 @@ function JournalDetails({ id, onClose }: { id: string; onClose: () => void }) {
             <details className="small"><summary>Все варианты APC</summary>
               <ul>{card.apc.options.map((option, index) => (
                 <li key={index}>{option.field}: {formatValue(option)} (claim {option.claim_id})</li>
+              ))}</ul>
+            </details>
+          )}
+          {card.apc.converted && (
+            <details className="small"><summary>Конвертация APC в {card.apc.converted.to} по курсу ЦБ</summary>
+              <ul>{card.apc.converted.options.map((option, index) => (
+                <li key={index}>{option.field}: {option.original.value} {option.original.currency ?? '—'} → {' '}
+                  {option.result.usable ? `${formatValue(option.result.value)} ${card.apc.converted?.to}` : 'нет применимого курса'}
+                  {' — '}{String(option.result.reason ?? `курс ${String(option.result.rate ?? '')}, claim ${JSON.stringify(option.result.claims ?? [])}`)}</li>
               ))}</ul>
             </details>
           )}
@@ -486,7 +516,20 @@ function RequirementsPanel({ journalId, claims }: {
   </div>;
 }
 
-function ComparisonView({ comparison, onSearch }: { comparison: JournalComparison | null; onSearch: () => void }) {
+function ComparisonView({ comparison, ids, onSearch }: { comparison: JournalComparison | null; ids: string[]; onSearch: () => void }) {
+  const [profile, setProfile] = useState('dissertation');
+  const [terms, setTerms] = useState('');
+  const [budget, setBudget] = useState('');
+  const [rank, setRank] = useState<RankResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function runRank() {
+    setBusy(true); setError(null);
+    try {
+      setRank(await journals.rank({ profile_id: profile, ids,
+        terms: terms || undefined, budget_rub: budget ? Number(budget) : undefined }));
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
   if (!comparison) {
     return <div className="card"><Empty>Выберите от 2 до 4 журналов в результатах поиска и нажмите «Сравнить».</Empty>
       <button className="btn btn--secondary" type="button" onClick={onSearch}>К поиску</button></div>;
@@ -495,6 +538,32 @@ function ComparisonView({ comparison, onSearch }: { comparison: JournalCompariso
     <section className="card">
       <h2 className="card__title">Сравнение журналов</h2>
       <Alert kind="info">{comparison.note}</Alert>
+      <ErrorAlert error={error} />
+      <form className="card" onSubmit={(event) => { event.preventDefault(); void runRank(); }}>
+        <h3>Объяснимое ранжирование по профилю</h3>
+        <p className="small muted">Это не рейтинг журналов: результат существует только внутри выбранного профиля и показывает вклад каждого фактора.</p>
+        <div className="grid grid--3">
+          <Field label="Профиль">
+            <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+              <option value="dissertation">Диссертация / ВАК</option>
+              <option value="grant_q1q2">Грант Q1/Q2</option>
+              <option value="fast_no_apc">Быстро и без APC</option>
+            </select>
+          </Field>
+          <Field label="Термины профиля"><input value={terms} onChange={(e) => setTerms(e.target.value)} placeholder="экономика, право" /></Field>
+          <Field label="Бюджет, RUB"><input type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} /></Field>
+        </div>
+        <button className="btn" type="submit" disabled={busy || ids.length === 0}>Рассчитать</button>
+      </form>
+      {rank && (
+        <div className="table-wrap"><table><thead><tr><th>Журнал</th><th>Оценка</th><th>Покрытие</th><th>Факторы</th></tr></thead>
+          <tbody>{rank.items.map((item) => <tr key={item.journal_id}>
+            <td>{item.title}</td><td>{item.score ?? '—'}</td><td>{item.coverage}</td>
+            <td><ul>{item.factors.map((factor) => <li key={factor.key}>
+              {factor.key}: вес {factor.weight}, вклад {factor.contribution ?? 'неизвестно'}
+              {' — '}{factor.explanation} (claim {factor.weight_claim_id})</li>)}</ul></td>
+          </tr>)}</tbody></table></div>
+      )}
       <div className="table-wrap">
         <table>
           <thead><tr><th>Критерий</th>{comparison.journals.map((journal) => <th key={journal.id}>{journal.title}</th>)}</tr></thead>

@@ -168,6 +168,10 @@ def main() -> int:
     check("публикационный цикл отдаётся", r.status_code == 200, r.text[:160])
     r = client.get("/api/publication-cycle/compliance/rule-types", headers=as_user("prorector"))
     check("каталог compliance-правил отдаётся", r.status_code == 200, r.text[:160])
+    r = client.get("/api/publication-cycle/currencies/rates?code=EUR", headers=as_user("prorector"))
+    check("курс ЦБ через API отдаётся", r.status_code == 200, r.text[:160])
+    r = client.get("/api/publication-cycle/journals/terms?q=economics", headers=as_user("prorector"))
+    check("расширение терминов отдаётся", r.status_code == 200, r.text[:160])
 
     print("\n== FR-28 / FR-29. Выгрузка и импорт ==")
     r = client.get("/api/export/projects",

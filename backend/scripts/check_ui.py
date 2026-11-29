@@ -73,7 +73,9 @@ for path in ("/api/dashboard", "/api/projects", "/api/reminders",
              "/api/publication-cycle/source-health", "/api/publication-cycle/journals",
              "/api/publication-cycle/journals/filters",
              "/api/publication-cycle/manuscripts",
-             "/api/publication-cycle/compliance/rule-types"):
+             "/api/publication-cycle/compliance/rule-types",
+             "/api/publication-cycle/currencies/rates?code=EUR",
+             "/api/publication-cycle/journals/terms?q=economics"):
     r = httpx.get(BASE + path, headers=h, timeout=30)
     check(f"данные для экрана {path}", r.status_code == 200,
           f"{r.status_code} {r.text[:120]}")
