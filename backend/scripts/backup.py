@@ -11,6 +11,10 @@
     python backend/scripts/backup.py --list
     python backend/scripts/backup.py --purge     # удалить копии старше срока хранения
 
+Состав копии: файл БД (sqlite3.Connection.backup), копия .env, архив
+хранилища рукописей (*.storage.zip) и манифест с контрольными суммами
+(*.manifest.json).
+
 Требования ТЗ п.11.4, которые здесь обеспечиваются:
   * периодичность — не реже одного раза в сутки;
   * ежедневные копии хранятся не менее 30 календарных дней;
@@ -19,8 +23,9 @@
   * контрольное восстановление — до приёмки и далее раз в квартал.
 
 Планировщик настраивается через systemd (см. deploy/systemd/) или cron.
-В cron ежедневный вызов выглядит так:
+В cron ежедневный вызов и уборка выглядят так:
     17 3 * * *  cd /opt/registry && .venv/bin/python backend/scripts/backup.py
+    47 4 * * *  cd /opt/registry && .venv/bin/python backend/scripts/backup.py --purge
     42 3 * * 0  cd /opt/registry && .venv/bin/python backend/scripts/backup.py --weekly
 """
 

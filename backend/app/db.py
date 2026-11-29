@@ -29,8 +29,18 @@ SCHEMA_VERSION = 1
 
 
 def _connect() -> sqlite3.Connection:
-    """Создать соединение для текущего потока."""
-    db_path = Path(settings.database_path)
+    """Создать соединение для текущего потока.
+
+    Путь берётся из settings.db_file: относительный DATABASE_PATH
+    привязывается к каталогу проекта, а не к текущему каталогу процесса.
+    Иначе запуск uvicorn из backend/ создавал пустую базу в другом месте,
+    и приложение выглядело рабочим, но без данных.
+    """
+    db_path = settings.db_file
+    if not db_path.is_absolute():  # pragma: no cover — защита от будущих правок
+        raise RuntimeError(
+            f"Путь к базе должен быть абсолютным: {db_path}. "
+            "Проверьте DATABASE_PATH и settings.db_file.")
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(
         str(db_path),
@@ -254,7 +264,7 @@ def reset_database() -> None:
     if conn is not None:
         conn.close()
         _local.conn = None
-    db_path = Path(settings.database_path)
+    db_path = settings.db_file
     for suffix in ("", "-wal", "-shm"):
         p = Path(str(db_path) + suffix)
         if p.exists():

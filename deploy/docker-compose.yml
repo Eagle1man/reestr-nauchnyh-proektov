@@ -33,6 +33,8 @@ services:
     volumes:
       - registry-data:/app/data
       - registry-backups:/app/backups
+      # Рукописи должны переживать пересоздание контейнера и попадать в копию.
+      - registry-storage:/app/storage
     healthcheck:
       # Приложение не публикует служебные пути в /health — только статус.
       test: ["CMD", "python", "-c",
@@ -72,6 +74,8 @@ services:
     volumes:
       - registry-data:/app/data
       - registry-backups:/app/backups
+      # Рукописи должны переживать пересоздание контейнера и попадать в копию.
+      - registry-storage:/app/storage
     entrypoint: ["python", "backend/scripts/backup.py"]
     restart: "no"
 
@@ -80,3 +84,5 @@ volumes:
     name: registry-data
   registry-backups:
     name: registry-backups
+  registry-storage:
+    name: registry-storage

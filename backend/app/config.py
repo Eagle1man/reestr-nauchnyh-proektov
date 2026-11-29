@@ -77,6 +77,10 @@ class Settings:
     backup_dir: str = env("BACKUP_DIR", "backups")
     backup_retention_days: int = env_int("BACKUP_RETENTION_DAYS", 30)
     backup_verify_on_restore: bool = env_bool("BACKUP_VERIFY_ON_RESTORE", True)
+    # Восстановление через HTTP по умолчанию выключено. Даже при включении
+    # запрос обязан нести maintenance=true: случайный вызов из интерфейса не
+    # должен подменять рабочую базу.
+    allow_http_restore: bool = env_bool("ALLOW_HTTP_RESTORE", False)
 
     public_rate_limit_per_minute: int = env_int("PUBLIC_RATE_LIMIT_PER_MINUTE", 60)
     public_allowed_origins: tuple[str, ...] = field(

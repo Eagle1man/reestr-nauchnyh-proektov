@@ -110,13 +110,18 @@ cp .env.example .env
 # Интерфейс
 cd frontend && npm install && npm run build && cd ..
 
-# Сервер
-cd backend && ..\.venv\Scripts\python -m uvicorn app.main:app --port 8000
+# Сервер (из корня проекта: путь к базе не зависит от текущего каталога)
+.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --port 8000
 ```
 
 Рабочий адрес: `http://127.0.0.1:8000`
 Открытый раздел: `http://127.0.0.1:8000/public`
 Документация API: `http://127.0.0.1:8000/api/docs`
+
+`DATABASE_PATH` из `.env` может быть относительным: он привязывается к
+каталогу проекта (рядом с `.env`), а не к каталогу запуска. Абсолютный путь
+используется как есть. Фактический путь печатается при старте строкой
+`[registry] база данных: …`.
 
 **Учётные записи пилотного набора** (`--with-users`) создаются с ролью
 «требуется смена пароля». Пароль задаётся переменной `SEED_PASSWORD` при
@@ -133,8 +138,8 @@ cd backend && ..\.venv\Scripts\python -m uvicorn app.main:app --port 8000
 # Проверка интерфейса и всех экранов — 41 проверка
 .venv\Scripts\python backend\scripts\check_ui.py http://127.0.0.1:8000 <ПАРОЛЬ>
 
-# Модульные тесты: 389 проверок — 22 приёмочных сценария Приложения В
-# и правила ТЗ
+# Модульные тесты: полный набор — правила ТЗ, приёмочные сценарии
+# Приложения В и проверки M11 (безопасность копий, nginx, путь к БД)
 .venv\Scripts\python -m pytest backend/tests -q
 
 # Типы и сборка интерфейса
@@ -143,6 +148,7 @@ cd frontend && npx tsc -b --noEmit && npm run build
 
 Результаты испытаний и перечень ограничений:
 [`docs/ПРОТОКОЛ-ИСПЫТАНИЙ.md`](docs/ПРОТОКОЛ-ИСПЫТАНИЙ.md).
+Соответствие ПС-01…ПС-22 реальным тестам — [`docs/acceptance/ps-map.json`](docs/acceptance/ps-map.json).
 
 ---
 

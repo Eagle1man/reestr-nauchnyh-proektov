@@ -37,6 +37,12 @@ MANAGE_ROLES = {ROLE_SECRETARY, ROLE_PRORECTOR, ROLE_RECTOR, ROLE_COUNCIL, ROLE_
 LOCKED_STATUSES = {"submitted", "review", "accepted", "published", "indexed"}
 EDITABLE_STATUSES = {"idea", "draft", "journal_selection", "revision", "cascade"}
 
+#: Предел на одну XML-часть DOCX. Проверяется ДО распаковки в память:
+#: размер из заголовка ZIP можно подделать, поэтому чтение ограничивается
+#: явно, а не только сравнением info.file_size.
+DOCX_MAX_XML_BYTES = 20 * 1024 * 1024
+DOCX_MAX_TOTAL_BYTES = 50 * 1024 * 1024
+
 STATUS_TITLES = {
     "idea": "Идея", "draft": "Черновик", "journal_selection": "Выбор журнала",
     "submitted": "Подача", "review": "Рецензирование", "revision": "Ревизия",
@@ -723,14 +729,28 @@ def _extract_tex_visible(text: str) -> str:
     return text.strip()
 
 
+def _read_docx_part(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """Прочитать часть DOCX с жёстким пределом распакованного объёма.
+
+    ``info.file_size`` берётся из заголовка ZIP и может быть подделан. Поэтому
+    читаем не больше предела + 1 байт и отвергаем часть, если предел превышен.
+    Так «бомба» не успевает занять память до проверки.
+    """
+    if info.file_size > DOCX_MAX_XML_BYTES:
+        raise LifecycleError("Слишком большая XML-часть DOCX", 413)
+    with archive.open(info, "r") as handle:
+        data = handle.read(DOCX_MAX_XML_BYTES + 1)
+    if len(data) > DOCX_MAX_XML_BYTES:
+        raise LifecycleError("Слишком большая XML-часть DOCX", 413)
+    return data
+
+
 def _extract_docx_visible(raw: bytes) -> str:
     namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             info = archive.getinfo("word/document.xml")
-            if info.file_size > 20 * 1024 * 1024:
-                raise LifecycleError("Слишком большая XML-часть DOCX", 413)
-            root = ET.fromstring(archive.read("word/document.xml"))
+            root = ET.fromstring(_read_docx_part(archive, info))
     except LifecycleError:
         raise
     except (zipfile.BadZipFile, KeyError, ET.ParseError, RuntimeError, OSError, zlib.error):
@@ -804,7 +824,7 @@ def _extract_text(filename: str, raw: bytes) -> str:
         try:
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                 infos = archive.infolist()
-                if sum(info.file_size for info in infos) > 50 * 1024 * 1024:
+                if sum(info.file_size for info in infos) > DOCX_MAX_TOTAL_BYTES:
                     raise LifecycleError("DOCX распаковывается в слишком большой объём", 413)
                 names = set(archive.namelist())
                 parts = [name for name in names if name == "word/document.xml"
@@ -818,11 +838,9 @@ def _extract_text(filename: str, raw: bytes) -> str:
                 chunks = []
                 for name in sorted(parts):
                     info = archive.getinfo(name)
-                    if info.file_size > 20 * 1024 * 1024:
-                        raise LifecycleError("Слишком большая XML-часть DOCX", 413)
                     if info.compress_size and info.file_size / max(1, info.compress_size) > 500:
                         raise LifecycleError("Подозрительно высокая компрессия DOCX", 400)
-                    xml = archive.read(name)
+                    xml = _read_docx_part(archive, info)
                     root = ET.fromstring(xml)
                     if name.startswith(("docProps/", "customXml/")) or name == "word/people.xml":
                         values = []

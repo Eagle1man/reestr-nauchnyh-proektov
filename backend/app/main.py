@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     purged = purge_expired_sessions()
     if purged:
         logger.info("Удалено истёкших сессий: %d", purged)
-    logger.info("%s: база %s", settings.app_name, settings.database_path)
+    logger.info("%s: база %s", settings.app_name, settings.db_file)
     yield
 
 
@@ -64,9 +64,10 @@ app = FastAPI(
 )
 
 # CORS: только явно разрешённые источники. Пустой список = запросы без Origin
-# (curl, серверные интеграции) плюс тот же origin.
-_origins = list(settings.cors_origins) or [settings.public_allowed_origins and
-                                           list(settings.public_allowed_origins)[0] or ""]
+# (curl, серверные интеграции) плюс тот же origin. Публичный API использует те
+# же настройки; заголовки формирует только это middleware — ни nginx, ни
+# обработчики публичного API своих Access-Control-* не добавляют.
+_origins = list(settings.cors_origins) or list(settings.public_allowed_origins)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o for o in _origins if o],

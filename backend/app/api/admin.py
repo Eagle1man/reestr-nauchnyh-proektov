@@ -369,6 +369,7 @@ def get_settings(actor: CurrentActor):
             "login_lock_minutes": settings.login_lock_minutes,
             "public_rate_limit_per_minute": settings.public_rate_limit_per_minute,
             "backup_retention_days": settings.backup_retention_days,
+            "allow_http_restore": settings.allow_http_restore,
             "upload_max_bytes": settings.upload_max_bytes,
         },
         "note": "Пороговые сроки, шаблон номера и перечни справочников меняются "
@@ -453,20 +454,66 @@ def verify_backup(actor: CurrentActor, path: str):
 
 
 @router.post("/backup/restore")
-def restore_backup(actor: CurrentActor, path: str, confirm: bool = False):
-    """Восстановление из копии. До подтверждения выполняется только проверка."""
+def restore_backup(actor: CurrentActor, request: Request, path: str,
+                   confirm: bool = False, maintenance: bool = False):
+    """Восстановление из копии. До подтверждения выполняется только проверка.
+
+    HTTP-восстановление — опасная операция и по умолчанию выключено
+    (ALLOW_HTTP_RESTORE=false). Даже при включении нужен явный
+    maintenance=true: случайный запрос из интерфейса не должен подменять
+    рабочую базу. Путь обязан лежать внутри BACKUP_DIR; символические ссылки
+    отвергаются. Попытки и результат пишутся в журнал.
+    """
     _require_admin(actor)
-    from ..backup import restore_backup as _restore
+    from ..backup import (
+        BackupError, resolve_backup_file, restore_backup as _restore,
+        verify_backup as _verify,
+    )
+    ip = request.client.host if request.client else None
+
+    def _audit(action: str, outcome: str, basis: str) -> None:
+        audit.record(group_name=audit.GROUP_ADMIN, object_type="backup",
+                     object_id=Path(path).name, action=action, basis=basis,
+                     user_id=actor.id, user_login=actor.login,
+                     outcome=outcome, ip_address=ip)
+
+    if not settings.allow_http_restore:
+        _audit("Резервное восстановление", "error",
+               "отклонено: ALLOW_HTTP_RESTORE=false")
+        raise HTTPException(
+            status_code=403,
+            detail="Восстановление через HTTP отключено. Используйте "
+                   "backend/scripts/backup.py --restore на сервере или "
+                   "включите ALLOW_HTTP_RESTORE=true на время обслуживания.")
+    if not maintenance:
+        _audit("Резервное восстановление", "error",
+               "отклонено: не указан maintenance=true")
+        raise HTTPException(
+            status_code=409,
+            detail="Восстановление выполняется только в режиме обслуживания: "
+                   "повторите запрос с maintenance=true.")
+
+    try:
+        safe_path = resolve_backup_file(path)
+    except BackupError as exc:
+        _audit("Резервное восстановление", "error", f"недопустимый путь: {exc}")
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
     if not confirm:
-        from ..backup import verify_backup as _verify
-        return {"confirmed": False, "verification": _verify(path),
-                "hint": "Повторите запрос с confirm=true для восстановления. "
-                        "Перед восстановлением система сделает контрольную копию "
-                        "текущего состояния."}
-    result = _restore(path)
-    audit.record(group_name=audit.GROUP_ADMIN, object_type="backup", object_id=path,
-                 action="Резервное восстановление", user_id=actor.id, user_login=actor.login,
-                 new_value=result)
+        result = _verify(str(safe_path))
+        _audit("Проверка резервной копии", "ok" if result.get("ok") else "error",
+               "maintenance=true, без применения")
+        return {"confirmed": False, "verification": result,
+                "hint": "Повторите запрос с confirm=true и maintenance=true для "
+                        "восстановления. Перед восстановлением система сделает "
+                        "контрольную копию текущего состояния."}
+    try:
+        result = _restore(str(safe_path))
+    except BackupError as exc:
+        _audit("Резервное восстановление", "error", str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    _audit("Резервное восстановление", "ok",
+           f"maintenance=true; storage_restored={result.get('storage_restored')}")
     return {"confirmed": True, **result}
 
 
