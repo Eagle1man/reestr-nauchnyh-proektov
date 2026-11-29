@@ -6,7 +6,7 @@
  * администратор из официального объявления с ссылкой и датой проверки.
  */
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { api, ProjectCard } from '../api';
+import { api, GrantsKpiReport, ProjectCard, publicationReports } from '../api';
 import { useAuth } from '../auth';
 import { Alert, Badge, Empty, ErrorAlert, Field, Spinner } from '../components/ui';
 import { fmtDate } from '../format';
@@ -27,7 +27,10 @@ const number = new Intl.NumberFormat('ru-RU');
 export default function GrantsPage() {
   const { hasRole } = useAuth();
   const canManage = hasRole('secretary', 'prorector', 'sysadmin');
+  const canViewKpi = hasRole('secretary', 'prorector', 'rector', 'council', 'sysadmin');
   const [data, setData] = useState<GrantsResponse | null>(null);
+  const [kpi, setKpi] = useState<GrantsKpiReport | null>(null);
+  const [kpiError, setKpiError] = useState<unknown>(null);
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [q, setQ] = useState('');
@@ -63,6 +66,11 @@ export default function GrantsPage() {
       .then((response) => setProjects(response.items))
       .catch(() => setProjects([]));
   }, []);
+
+  useEffect(() => {
+    if (!canViewKpi) return;
+    void publicationReports.grantsKpi().then(setKpi).catch(setKpiError);
+  }, [canViewKpi]);
 
   const summary = useMemo(() => {
     const items = data?.items ?? [];
@@ -172,6 +180,67 @@ export default function GrantsPage() {
         и дату проверки источника.
       </Alert>
       {error && <ErrorAlert error={error} />}
+
+      {canViewKpi && (
+        <div className="card">
+          <h2 className="card__title">KPI публикаций по грантам</h2>
+          {kpiError ? <ErrorAlert error={kpiError} /> : null}
+          {!kpi && !kpiError && <Spinner text="Загрузка KPI публикаций…" />}
+          {kpi && (
+            <>
+              <div className="grid grid--4">
+                <div className="stat"><strong>{number.format(kpi.total_manuscripts)}</strong><span>рукописей всего</span></div>
+                <div className="stat"><strong>{number.format(kpi.published)}</strong><span>опубликовано / индексировано</span></div>
+                <div className="stat"><strong>{number.format(kpi.missing.grant)}</strong><span>без связи с грантом</span></div>
+                <div className="stat"><strong>{number.format(kpi.missing.doi)}</strong><span>без DOI</span></div>
+              </div>
+              <div className="grid grid--2">
+                <div>
+                  <h3>По грантам</h3>
+                  {kpi.by_grant.length === 0 ? <p className="small muted">Связей с грантами нет.</p> : (
+                    <table className="small">
+                      <thead><tr><th>Грант</th><th>Рукописей</th><th>Опубл.</th></tr></thead>
+                      <tbody>
+                        {kpi.by_grant.slice(0, 5).map((item) => (
+                          <tr key={item.grant_id}>
+                            <td>{item.title ?? item.grant_id}<div className="muted">{item.funder ?? '—'}</div></td>
+                            <td>{number.format(item.count)}</td><td>{number.format(item.published)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+                <div>
+                  <h3>По проектам</h3>
+                  {kpi.by_project.length === 0 ? <p className="small muted">Связей с проектами нет.</p> : (
+                    <table className="small">
+                      <thead><tr><th>Проект</th><th>Рукописей</th><th>Опубл.</th></tr></thead>
+                      <tbody>
+                        {kpi.by_project.slice(0, 5).map((item) => (
+                          <tr key={item.project_id}>
+                            <td>{item.code ?? item.project_id}<div className="muted">{item.title ?? '—'}</div></td>
+                            <td>{number.format(item.count)}</td><td>{number.format(item.published)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+              <p className="small muted">
+                На {fmtDate(kpi.as_of)}. По статусам:{' '}
+                {kpi.by_status.map((item) => `${item.title} — ${item.count}`).join(' · ') || 'нет данных'}.
+                Авторы с аффилиацией: {number.format(kpi.authors.affiliated)} из {number.format(kpi.authors.total)};
+                без места работы: {number.format(kpi.authors.missing_work_place)}.
+                Без проекта: {number.format(kpi.missing.project)}.
+                Рукописей без аффилированного автора: {number.format(kpi.missing.manuscripts_without_affiliated_author)}.
+                {' '}{kpi.note}
+              </p>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="grid grid--4" style={{ marginBottom: 14 }}>
         <div className="stat"><strong>{number.format(data.total)}</strong><span>найдено конкурсов</span></div>

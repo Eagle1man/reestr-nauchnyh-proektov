@@ -22,6 +22,7 @@ from ..config import settings
 from ..db import execute, query, query_one, transaction
 from ..domain.taxonomy import ROLE_PRORECTOR, ROLE_SECRETARY, ROLE_SYSADMIN
 from ..services import publication_currency, publication_finance, publication_finance_parser
+from ..services import publication_grants
 from ..services import publication_journals as journal_catalog
 from ..services import publication_ranking, publication_sources as source_etl
 from ..services import publication_terms
@@ -526,6 +527,14 @@ async def finance_import_preview(actor: CurrentActor, file: UploadFile = File(..
         return publication_finance_parser.parse(file.filename or "", raw)
     except publication_finance_parser.FinanceParseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+
+
+@router.get("/reports/grants-kpi")
+def grants_kpi(actor: CurrentActor):
+    try:
+        return publication_grants.report(actor)
+    except AccessDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
 
 
 @router.post("/journals/rank")

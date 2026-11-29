@@ -942,6 +942,37 @@ export interface RankResponse {
   note: string;
 }
 
+export interface GrantsKpiStatus {
+  status: string; title: string; count: number;
+}
+
+export interface GrantsKpiGrant {
+  grant_id: string; title: string | null; funder: string | null;
+  count: number; published: number;
+}
+
+export interface GrantsKpiProject {
+  project_id: string; code: string | null; title: string | null;
+  count: number; published: number;
+}
+
+export interface GrantsKpiReport {
+  as_of: string; total_manuscripts: number; published: number; indexed: number;
+  by_status: GrantsKpiStatus[];
+  by_grant: GrantsKpiGrant[];
+  by_project: GrantsKpiProject[];
+  authors: { total: number; affiliated: number; missing_work_place: number };
+  missing: {
+    grant: number; project: number; doi: number;
+    manuscripts_without_affiliated_author: number;
+  };
+  affiliation_mismatch: {
+    manuscript_id: string; title: string; authors: (string | null)[];
+  }[];
+  denominators: Record<string, string>;
+  note: string;
+}
+
 export interface ManuscriptAuthor {
   id: string; person_id: string; full_name: string; work_place: string | null;
   position: string | null; service_contact: string | null; orcid: string | null;
@@ -1084,6 +1115,10 @@ export const compliance = {
     `/api/publication-cycle/compliance/manuscripts/${encodeURIComponent(manuscriptId)}/compliance`),
   getReport: (id: string) => api<ComplianceReport>(
     `/api/publication-cycle/compliance/reports/${encodeURIComponent(id)}`),
+};
+
+export const publicationReports = {
+  grantsKpi: () => api<GrantsKpiReport>('/api/publication-cycle/reports/grants-kpi'),
 };
 
 export const journals = {
