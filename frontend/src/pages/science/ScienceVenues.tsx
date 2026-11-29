@@ -6,14 +6,13 @@
  * исторический показываются рядом, потому что уровень года публикации и
  * уровень сегодняшнего дня — разные вещи (I-08).
  */
-import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../../api';
-import { ErrorAlert, Spinner } from '../../components/ui';
+import { LoadFailure, Spinner } from '../../components/ui';
 import type {
   SciStatus, SciVenueResponse, SciVenuesResponse,
 } from '../../science/types';
 import { AVAILABILITY_TITLES, fmtDate } from '../../science/types';
+import { useResource } from '../../science/useResource';
 import { ScienceHead } from './ScienceHead';
 
 function StatusTable({ statuses, history }: {
@@ -55,14 +54,9 @@ function StatusTable({ statuses, history }: {
 }
 
 export function ScienceVenuesPage() {
-  const [data, setData] = useState<SciVenuesResponse | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { data, error, reload } = useResource<SciVenuesResponse>('/api/science/venues');
 
-  useEffect(() => {
-    void api<SciVenuesResponse>('/api/science/venues').then(setData).catch(setError);
-  }, []);
-
-  if (error) return <ErrorAlert error={error} />;
+  if (error) return <LoadFailure error={error} onRetry={reload} />;
   if (!data) return <Spinner text="Загрузка изданий…" />;
 
   return (
@@ -106,14 +100,11 @@ export function ScienceVenuesPage() {
 
 export function ScienceVenuePage() {
   const { id } = useParams();
-  const [data, setData] = useState<SciVenueResponse | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { data, error, reload } = useResource<SciVenueResponse>(
+    `/api/science/venues/${id}`,
+  );
 
-  useEffect(() => {
-    void api<SciVenueResponse>(`/api/science/venues/${id}`).then(setData).catch(setError);
-  }, [id]);
-
-  if (error) return <ErrorAlert error={error} />;
+  if (error) return <LoadFailure error={error} onRetry={reload} />;
   if (!data) return <Spinner text="Загрузка издания…" />;
   const venue = data.venue;
 

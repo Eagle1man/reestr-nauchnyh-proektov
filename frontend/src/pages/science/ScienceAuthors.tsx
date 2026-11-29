@@ -8,9 +8,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
-import { Alert, ErrorAlert, Field, Spinner } from '../../components/ui';
+import { Alert, ErrorAlert, Field, LoadFailure, Spinner } from '../../components/ui';
 import { fmtDate } from '../../format';
 import type { SciElibraryAuthorsResponse } from '../../science/types';
+import { READ_TIMEOUT_MS } from '../../science/useResource';
 import { Metric, ScienceHead } from './ScienceHead';
 
 const number = new Intl.NumberFormat('ru-RU');
@@ -22,24 +23,43 @@ export default function ScienceAuthorsPage() {
   const [sort, setSort] = useState('name');
   const [order, setOrder] = useState('asc');
   const [offset, setOffset] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const limit = 200;
 
   useEffect(() => {
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       const params = new URLSearchParams({
         q, sort, order, limit: String(limit), offset: String(offset),
       });
-      void api<SciElibraryAuthorsResponse>(`/api/science/elibrary-authors?${params}`)
-        .then(setData)
-        .catch(setError);
+      setError(null);
+      // Ожидание ограничено: зависший запрос покажет ошибку с повтором,
+      // а не останется на «Загрузка показателей авторов…» (см. useResource).
+      void api<SciElibraryAuthorsResponse>(
+        `/api/science/elibrary-authors?${params}`,
+        { timeoutMs: READ_TIMEOUT_MS, signal: controller.signal },
+      )
+        .then((response) => {
+          if (!controller.signal.aborted) setData(response);
+        })
+        .catch((reason: unknown) => {
+          if (!controller.signal.aborted) setError(reason);
+        });
     }, q ? 300 : 0);
-    return () => clearTimeout(timer);
-  }, [q, sort, order, offset]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q, sort, order, offset, attempt]);
 
   const pages = useMemo(() => Math.max(1, Math.ceil((data?.total ?? 0) / limit)),
                         [data?.total]);
 
-  if (error && !data) return <ErrorAlert error={error} />;
+  if (error && !data) {
+    return (
+      <LoadFailure error={error} onRetry={() => setAttempt((value) => value + 1)} />
+    );
+  }
   if (!data) return <Spinner text="Загрузка показателей авторов…" />;
 
   return (

@@ -7,23 +7,17 @@
  * прямой доле не участвует — иначе показатель выглядел бы лучше, чем есть
  * (A-02, T-09).
  */
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../api';
-import { Alert, ErrorAlert, Spinner } from '../../components/ui';
+import { Alert, LoadFailure, Spinner } from '../../components/ui';
 import type { SciTopicResponse } from '../../science/types';
 import { AC01_REQUIRED, fmtDate } from '../../science/types';
+import { useResource } from '../../science/useResource';
 import { Metric, ScienceHead } from './ScienceHead';
 
 export default function ScienceTopicPage() {
-  const [data, setData] = useState<SciTopicResponse | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { data, error, reload } = useResource<SciTopicResponse>('/api/science/topic');
 
-  useEffect(() => {
-    void api<SciTopicResponse>('/api/science/topic').then(setData).catch(setError);
-  }, []);
-
-  if (error) return <ErrorAlert error={error} />;
+  if (error) return <LoadFailure error={error} onRetry={reload} />;
   if (!data) return <Spinner text="Загрузка паспорта темы…" />;
   const { passport, stats } = data;
 

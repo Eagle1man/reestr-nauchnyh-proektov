@@ -6,14 +6,13 @@
  * состоять в нескольких категориях одновременно — например, аспирант и
  * сотрудник кафедры, — поэтому интервалы не сворачиваются в одну строку.
  */
-import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../../api';
-import { Alert, ErrorAlert, Spinner } from '../../components/ui';
+import { Alert, LoadFailure, Spinner } from '../../components/ui';
 import type {
   SciParticipantResponse, SciParticipantsResponse,
 } from '../../science/types';
 import { fmtDate, ID_STATUS_TITLES } from '../../science/types';
+import { useResource } from '../../science/useResource';
 import { ScienceHead } from './ScienceHead';
 
 const CATEGORY_TITLES: Record<string, string> = {
@@ -23,16 +22,11 @@ const CATEGORY_TITLES: Record<string, string> = {
 };
 
 export function ScienceParticipantsPage() {
-  const [data, setData] = useState<SciParticipantsResponse | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { data, error, reload } = useResource<SciParticipantsResponse>(
+    '/api/science/participants',
+  );
 
-  useEffect(() => {
-    void api<SciParticipantsResponse>('/api/science/participants')
-      .then(setData)
-      .catch(setError);
-  }, []);
-
-  if (error) return <ErrorAlert error={error} />;
+  if (error) return <LoadFailure error={error} onRetry={reload} />;
   if (!data) return <Spinner text="Загрузка участников…" />;
 
   return (
@@ -106,16 +100,11 @@ export function ScienceParticipantsPage() {
 
 export function ScienceParticipantPage() {
   const { id } = useParams();
-  const [data, setData] = useState<SciParticipantResponse | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { data, error, reload } = useResource<SciParticipantResponse>(
+    `/api/science/participants/${id}`,
+  );
 
-  useEffect(() => {
-    void api<SciParticipantResponse>(`/api/science/participants/${id}`)
-      .then(setData)
-      .catch(setError);
-  }, [id]);
-
-  if (error) return <ErrorAlert error={error} />;
+  if (error) return <LoadFailure error={error} onRetry={reload} />;
   if (!data) return <Spinner text="Загрузка участника…" />;
   const participant = data.participant;
 

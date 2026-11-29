@@ -5,53 +5,85 @@
  * направленные рукописи, отдельно работы без аннотации, отдельно неоценённые.
  * Числа считаются по уникальным работам, поэтому второй соавтор или второй
  * проект не увеличивают университетский итог (D-06, A-01).
+ *
+ * СПИСОК ПОСТРАНИЧНЫЙ. Раньше экран забирал все 2486 работ одним ответом
+ * (~2 МБ) и рисовал 2486 строк: на слабом канале и слабой машине это
+ * выглядело как зависшая страница. Теперь сервер отдаёт страницу по 50
+ * записей, показатели по-прежнему считаются по всем работам, а поиск уходит
+ * после паузы, а не на каждую букву.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../../api';
-import { Alert, ErrorAlert, Field, Spinner } from '../../components/ui';
+import { Alert, Field, LoadFailure, Spinner } from '../../components/ui';
 import type { SciListResponse } from '../../science/types';
 import { AC01_REQUIRED, TYPE_TITLES } from '../../science/types';
+import {
+  EMPTY_FILTERS, PAGE_SIZE, SEARCH_DEBOUNCE_MS, filtersFromParams, lastPage,
+  pageFromParams, publicationsPath, withFilter, withPage,
+} from '../../science/listQuery';
+import { useResource } from '../../science/useResource';
 import { Metric, ScienceHead } from './ScienceHead';
-
-const EMPTY_FILTERS = { stage: '', category: '', year: '', source: '', q: '' };
 
 export default function SciencePublicationsPage() {
   const [params, setParams] = useSearchParams();
-  const [data, setData] = useState<SciListResponse | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const page = pageFromParams(params);
+  const filters = filtersFromParams(params);
+  const urlQ = filters.q;
 
-  const filters = {
-    stage: params.get('stage') ?? EMPTY_FILTERS.stage,
-    category: params.get('category') ?? EMPTY_FILTERS.category,
-    year: params.get('year') ?? EMPTY_FILTERS.year,
-    source: params.get('source') ?? EMPTY_FILTERS.source,
-    q: params.get('q') ?? EMPTY_FILTERS.q,
-  };
+  // Поле поиска живёт отдельно от адреса: пока человек печатает, запрос
+  // не уходит на каждый символ.
+  const [search, setSearch] = useState(urlQ);
+  const pushedQuery = useRef(urlQ);
 
-  const load = () => {
-    const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(filters)) {
-      if (value) query.set(key, value);
-    }
-    void api<SciListResponse>(`/api/science/publications?${query.toString()}`)
-      .then(setData)
-      .catch(setError);
-  };
-
-  useEffect(load, [params]);   // eslint-disable-line react-hooks/exhaustive-deps
-
-  function setFilter(key: string, value: string) {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
+  function applyFilter(key: keyof typeof EMPTY_FILTERS, value: string) {
+    setParams(withFilter(params, key, value), { replace: true });
   }
 
-  if (error) return <ErrorAlert error={error} />;
+  function setPage(nextPage: number) {
+    setParams(withPage(params, nextPage), { replace: true });
+  }
+
+  // Адрес изменили извне (назад/вперёд, сброс фильтров) — подхватить в поле.
+  useEffect(() => {
+    if (urlQ === pushedQuery.current) return;
+    pushedQuery.current = urlQ;
+    setSearch(urlQ);
+  }, [urlQ]);
+
+  // Поиск с паузой: запрос уходит после последнего символа, а не на каждый.
+  useEffect(() => {
+    if (search === urlQ) return;
+    const timer = setTimeout(() => {
+      pushedQuery.current = search;
+      setParams(withFilter(params, 'q', search), { replace: true });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search, urlQ, params, setParams]);
+
+  // Адрес запроса — единственная зависимость загрузки: фильтры и страница уже
+  // в нём, поэтому отдельный список зависимостей не разойдётся с экраном.
+  const { data, error, loading, reload } = useResource<SciListResponse>(
+    publicationsPath(filters, page),
+  );
+
+  const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+
+  // Фильтр мог сократить список, пока открыта дальняя страница: вернуться на
+  // последнюю существующую, иначе человек увидит пустую таблицу.
+  useEffect(() => {
+    if (!data || data.total === 0) return;
+    const last = lastPage(data.total);
+    if (page > last) setPage(last);
+  }, [data, page]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Отказ загрузки — явный экран с кнопкой повтора, а не вечное «Загрузка…»:
+  // именно так выглядел неоткрывающийся раздел, пока ожидание не ограничено.
+  if (error) return <LoadFailure error={error} onRetry={reload} />;
   if (!data) return <Spinner text="Загрузка публикаций…" />;
 
   const stats = data.stats;
+  const shownFrom = data.items.length ? page * PAGE_SIZE + 1 : 0;
+  const shownTo = page * PAGE_SIZE + data.items.length;
   return (
     <>
       <ScienceHead
@@ -59,6 +91,8 @@ export default function SciencePublicationsPage() {
         notice={data.demo_notice}
         description="Уникальные работы с их стадией, происхождением записи и тематической оценкой."
       />
+
+      {loading && <p className="small muted" role="status">Обновляем список…</p>}
 
       <div className="grid grid--4">
         <Metric value={stats.published} label="опубликовано работ" />
@@ -110,7 +144,7 @@ export default function SciencePublicationsPage() {
           <Field label="Стадия">
             <select
               value={filters.stage}
-              onChange={(event) => setFilter('stage', event.target.value)}
+              onChange={(event) => applyFilter('stage', event.target.value)}
             >
               <option value="">все</option>
               {data.filters?.stages.map((stage) => (
@@ -121,7 +155,7 @@ export default function SciencePublicationsPage() {
           <Field label="Тематическая категория">
             <select
               value={filters.category}
-              onChange={(event) => setFilter('category', event.target.value)}
+              onChange={(event) => applyFilter('category', event.target.value)}
             >
               <option value="">все</option>
               {data.filters?.categories.map((category) => (
@@ -132,7 +166,7 @@ export default function SciencePublicationsPage() {
           <Field label="Год">
             <select
               value={filters.year}
-              onChange={(event) => setFilter('year', event.target.value)}
+              onChange={(event) => applyFilter('year', event.target.value)}
             >
               <option value="">все</option>
               {data.filters?.years.map((year) => (
@@ -143,7 +177,7 @@ export default function SciencePublicationsPage() {
           <Field label="Происхождение записи">
             <select
               value={filters.source}
-              onChange={(event) => setFilter('source', event.target.value)}
+              onChange={(event) => applyFilter('source', event.target.value)}
             >
               <option value="">все</option>
               {data.filters?.sources.map((source) => (
@@ -153,13 +187,17 @@ export default function SciencePublicationsPage() {
           </Field>
           <Field label="Поиск по названию, изданию, автору">
             <input
-              value={filters.q}
-              onChange={(event) => setFilter('q', event.target.value)}
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
               placeholder="например: объяснимость"
             />
           </Field>
         </div>
-        <p className="small muted">Найдено записей: {data.total}</p>
+        <p className="small muted">
+          Найдено записей: {data.total}
+          {data.items.length > 0 && ` · показаны ${shownFrom}–${shownTo}`}
+        </p>
       </div>
 
       <div className="card table-wrap">
@@ -207,11 +245,41 @@ export default function SciencePublicationsPage() {
               </tr>
             ))}
             {data.items.length === 0 && (
-              <tr><td colSpan={5}>По заданным условиям публикаций нет.</td></tr>
+              <tr>
+                <td colSpan={5}>
+                  {loading
+                    ? 'Загружаем страницу…'
+                    : 'По заданным условиям публикаций нет.'}
+                </td>
+              </tr>
             )}
           </tbody>
         </table>
       </div>
+
+      {pages > 1 && (
+        <div className="btn-row">
+          <button
+            className="btn btn--secondary"
+            type="button"
+            disabled={page === 0}
+            onClick={() => setPage(page - 1)}
+          >
+            Назад
+          </button>
+          <span className="small muted">
+            Страница {page + 1} из {pages}
+          </span>
+          <button
+            className="btn btn--secondary"
+            type="button"
+            disabled={page + 1 >= pages}
+            onClick={() => setPage(page + 1)}
+          >
+            Далее
+          </button>
+        </div>
+      )}
     </>
   );
 }

@@ -3,6 +3,7 @@ import { useAuth } from './auth';
 import ErrorReportButton from './components/ErrorReportButton';
 import DemoBar from './demo/DemoBar';
 import { ErrorAlert } from './components/ui';
+import { TOP_NAV } from './navigation';
 import AdminPage from './pages/Admin';
 import DashboardPage from './pages/Dashboard';
 import GrantsPage from './pages/Grants';
@@ -74,18 +75,15 @@ function Shell() {
           Реестр научных проектов
           <small>Южный университет (ИУБиП)</small>
         </p>
+        {/* Состав меню — в `navigation.ts`: пункты публикационного цикла в
+            первоначальном ТЗ отсутствовали. Сами экраны остаются прямыми
+            маршрутами (см. `HIDDEN_FROM_TOP_NAV`), скрыт только пункт меню. */}
         <nav className="topbar__nav" aria-label="Основная навигация">
-          <NavLink to="/" end>Панель</NavLink>
-          <NavLink to="/projects">Проекты</NavLink>
-          <NavLink to="/reminders">Назначения</NavLink>
-          {/* Раздел «Научная деятельность» по отдельному ТЗ мониторинга.
-              Пункт меню доступен всегда: с миграцией 004 и импортом набора
-              раздел отдаётся боевым API, а не только демонстрацией. */}
-          <NavLink to="/science">Научная деятельность</NavLink>
-          {/* Publication-cycle экраны оставлены как прямые маршруты, но не
-              выводятся в меню: в первоначальном ТЗ их не было. */}
-          <NavLink to="/transfer">Импорт и выгрузка</NavLink>
-          <NavLink to="/admin">Администрирование</NavLink>
+          {TOP_NAV.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end}>
+              {item.label}
+            </NavLink>
+          ))}
         </nav>
         <div className="topbar__user">
           <NavLink to="/profile" title={user?.full_name}>{user?.full_name}</NavLink>

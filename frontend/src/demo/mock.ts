@@ -606,9 +606,15 @@ function readScience(path: string, search: string): Response | null {
         view.authors.map((author) => author.name).join(' ')}`
         .toLowerCase().includes(query))
     ));
+    // Та же постраничная выдача, что у боевого API: демо-сборка не должна
+    // показывать поведение, которого на сервере больше нет.
+    const limit = Math.min(100, Math.max(1, Number(params.get('limit') ?? 50) || 50));
+    const offset = Math.max(0, Number(params.get('offset') ?? 0) || 0);
     return jsonResponse({
-      items,
+      items: items.slice(offset, offset + limit),
       total: items.length,
+      limit,
+      offset,
       stats,
       filters: {
         stages: (Object.keys(STAGE_TITLES) as Stage[]).map((code) => ({

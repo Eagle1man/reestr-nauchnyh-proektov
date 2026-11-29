@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
+    "test": "node --test tests/api-deadline.test.ts tests/deadline.test.ts tests/listQuery.test.ts tests/loadState.test.ts tests/navigation.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

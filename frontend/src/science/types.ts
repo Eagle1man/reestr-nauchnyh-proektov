@@ -233,7 +233,11 @@ export interface SciElibraryAuthorsResponse {
 
 export interface SciListResponse {
   items: SciPublicationSummary[];
+  /** Сколько работ подходит под фильтры — не размер страницы. */
   total: number;
+  /** Размер запрошенной страницы и её смещение (постраничная выдача). */
+  limit?: number;
+  offset?: number;
   stats: SciStats;
   demo_notice?: string;
   /** Работы, которые источник отдал дважды: одна работа — одна запись (D-06). */

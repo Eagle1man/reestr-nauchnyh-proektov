@@ -46,6 +46,32 @@ export function Spinner({ text = 'Загрузка…' }: { text?: string }) {
   );
 }
 
+/**
+ * Отказ загрузки экрана: текст ошибки и кнопка повтора.
+ *
+ * Нужен там, где первый запрос не удался: раньше такой экран оставался на
+ * «Загрузка…», потому что признака ошибки в разметке не было. Повтор здесь
+ * обязателен — иначе единственным выходом остаётся перезагрузка страницы.
+ */
+export function LoadFailure({ error, onRetry, retrying = false }: {
+  error: unknown;
+  onRetry?: () => void;
+  retrying?: boolean;
+}) {
+  return (
+    <>
+      <ErrorAlert error={error} />
+      {onRetry && (
+        <div className="btn-row">
+          <button className="btn" type="button" onClick={onRetry} disabled={retrying}>
+            {retrying ? 'Повторяем…' : 'Повторить загрузку'}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }

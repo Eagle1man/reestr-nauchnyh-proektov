@@ -12,56 +12,50 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../api';
-import { Alert, Badge, ErrorAlert, Field, Spinner } from '../../components/ui';
+import { Alert, Badge, ErrorAlert, Field, LoadFailure, Spinner } from '../../components/ui';
 import type {
   SciDecision, SciPassport, SciPublicationResponse, SciTopicResponse,
 } from '../../science/types';
 import {
   CONFIRMATION_TITLES, DEMO_WORKS_NOTE, fmtDate, TYPE_TITLES,
 } from '../../science/types';
+import { useResource } from '../../science/useResource';
 import { ScienceHead } from './ScienceHead';
 
 export default function SciencePublicationPage() {
   const { id } = useParams();
-  const [data, setData] = useState<SciPublicationResponse | null>(null);
-  const [passport, setPassport] = useState<SciPassport | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [saving, setSaving] = useState(false);
+  const publicationResource = useResource<SciPublicationResponse>(
+    `/api/science/publications/${id}`,
+  );
+  // Паспорт темы — единственный источник допустимых категорий и направлений:
+  // список в коде разошёлся бы с утверждёнными критериями при их обновлении.
+  const topicPassport = useResource<SciTopicResponse>('/api/science/topic');
+  const data = publicationResource.data;
+  const passport: SciPassport | null = topicPassport.data?.passport ?? null;
   // Право на тематическую оценку приходит с сервера: форма, показанная роли
   // без права, заканчивалась 403 уже после заполнения (отчёт tester07).
-  const [canDecideTopic, setCanDecideTopic] = useState(false);
+  const canDecideTopic = topicPassport.data?.can_decide_topic === true;
+  const loadError = publicationResource.error ?? topicPassport.error;
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ category: '', directions: [] as string[], explanation: '' });
   const [notice, setNotice] = useState('');
 
-  const load = () => {
-    void api<SciPublicationResponse>(`/api/science/publications/${id}`)
-      .then((response) => {
-        setData(response);
-        setForm({
-          category: response.publication.topic.category,
-          directions: response.publication.topic.directions,
-          explanation: response.publication.topic.explanation,
-        });
-      })
-      .catch(setError);
-  };
-
-  useEffect(load, [id]);
-
-  // Паспорт темы — единственный источник допустимых категорий и направлений:
-  // список в коде разошёлся бы с утверждёнными критериями при их обновлении.
+  // Форма заполняется из загруженной карточки, в том числе после сохранения:
+  // повторная загрузка приносит решение вместе с ответом модели.
   useEffect(() => {
-    void api<SciTopicResponse>('/api/science/topic')
-      .then((response) => {
-        setPassport(response.passport);
-        setCanDecideTopic(response.can_decide_topic === true);
-      })
-      .catch(setError);
-  }, []);
+    if (!data) return;
+    const topic = data.publication.topic;
+    setForm({
+      category: topic.category,
+      directions: topic.directions,
+      explanation: topic.explanation,
+    });
+  }, [data]);
 
   async function saveDecision() {
     setSaving(true);
-    setError(null);
+    setSaveError(null);
     setNotice('');
     try {
       await api(`/api/science/publications/${id}/topic`, {
@@ -73,15 +67,26 @@ export default function SciencePublicationPage() {
         },
       });
       setNotice('Решение эксперта сохранено; машинная оценка осталась в истории.');
-      load();
+      publicationResource.reload();
     } catch (err) {
-      setError(err);
+      setSaveError(err);
     } finally {
       setSaving(false);
     }
   }
 
-  if (error && !data) return <ErrorAlert error={error} />;
+  // Ошибка первого запроса — отдельный экран с повтором, а не вечная загрузка.
+  if (loadError && !data) {
+    return (
+      <LoadFailure
+        error={loadError}
+        onRetry={() => {
+          publicationResource.reload();
+          topicPassport.reload();
+        }}
+      />
+    );
+  }
   if (!data) return <Spinner text="Загрузка публикации…" />;
   const publication = data.publication;
   const topic: SciDecision = publication.topic;
@@ -107,7 +112,8 @@ export default function SciencePublicationPage() {
       </div>
 
       {notice && <Alert kind="ok">{notice}</Alert>}
-      {error && data && <ErrorAlert error={error} />}
+      {loadError && <ErrorAlert error={loadError} />}
+      {saveError && <ErrorAlert error={saveError} />}
 
       {publication.source_notes?.map((text) => (
         <Alert key={text} kind="warn">{text}</Alert>

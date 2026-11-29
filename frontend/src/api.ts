@@ -7,8 +7,14 @@
  */
 
 import { captureApiFailure } from './errors';
+import { requestWithDeadline, safeJson } from './net/request';
 
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
+// `import.meta.env` в сборке подставляет Vite; в Node (тесты) его нет,
+// поэтому обращение через `?.` — иначе модуль падал бы при импорте.
+const BASE = ((import.meta as unknown as {
+  env?: Record<string, string | undefined>;
+}).env?.VITE_API_BASE) ?? '';
+
 
 const TOKEN_KEY = 'rnp.token';
 
@@ -122,20 +128,37 @@ interface RequestOptions {
   body?: unknown;
   raw?: boolean;
   anonymous?: boolean;
+  /**
+   * Сколько ждать ответ. Без значения ожидание не ограничено — так оставлены
+   * выгрузки и импорт, которые законно идут долго. Экраны чтения задают
+   * предел, чтобы вместо вечной загрузки показать ошибку.
+   */
+  timeoutMs?: number;
+  /** Отмена запроса при уходе со страницы или смене условий. */
+  signal?: AbortSignal;
 }
 
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, raw = false, anonymous = false } = options;
+  const {
+    method = 'GET', body, raw = false, anonymous = false, timeoutMs, signal,
+  } = options;
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json; charset=utf-8';
   const token = getToken();
   if (token && !anonymous) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  // Предел ожидания охватывает и чтение тела. Иначе таймаут снимался бы, как
+  // только пришли заголовки, и ответ на 1.9 МБ мог читаться бесконечно —
+  // «Загрузка публикаций…» висела бы, даже когда сервер уже ответил 200.
+  const { response, payload } = await requestWithDeadline(
+    `${BASE}${path}`,
+    {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    { timeoutMs, signal, raw },
+  );
 
   if (response.status === 401) {
     // Сессия истекла после 60 минут бездействия (п.11.1). Сбрасываем токен,
@@ -151,19 +174,17 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
 
   if (raw) {
     if (!response.ok) {
-      const payload = await safeJson(response);
       reportFailure(path, response.status, payload);
       throw new ApiError(response.status, payload);
     }
-    return (await response.blob()) as T;
+    return payload as T;
   }
 
-  const data = await safeJson(response);
   if (!response.ok) {
-    reportFailure(path, response.status, data);
-    throw new ApiError(response.status, data);
+    reportFailure(path, response.status, payload);
+    throw new ApiError(response.status, payload);
   }
-  return data as T;
+  return payload as T;
 }
 
 /**
@@ -181,14 +202,6 @@ function reportFailure(path: string, status: number, payload: unknown): void {
   const reference = body?.reference;
   const detail = body?.error ?? body?.detail ?? (typeof payload === 'string' ? payload : undefined);
   captureApiFailure(path, status, reference, detail);
-}
-
-async function safeJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return { error: `Сервер вернул неожиданный ответ (${response.status})` };
-  }
 }
 
 /** Скачать файл с маршрутом API (выгрузка XLSX/CSV, шаблон формы). */
@@ -238,7 +251,12 @@ export const auth = {
       anonymous: true,
     }),
   logout: () => api('/api/auth/logout', { method: 'POST' }),
-  me: () => api<{ user: User; matrix: Matrix; person: Person | null }>('/api/auth/me'),
+  // Предел ожидания: иначе экран «Проверка учётной записи…» мог остаться
+  // навсегда, если /api/auth/me не ответил.
+  me: () => api<{ user: User; matrix: Matrix; person: Person | null }>('/api/auth/me', {
+    timeoutMs: 15_000,
+  }),
+
   changePassword: (current_password: string, new_password: string) =>
     api('/api/auth/password', {
       method: 'POST',

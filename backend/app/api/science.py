@@ -648,11 +648,20 @@ def list_publications(
     source: str = "",
     q: str = "",
     full: bool = False,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
 ):
-    """Список работ с фильтрами. Показатели считаются по всем работам.
+    """Страница работ с фильтрами. Показатели считаются по всем работам.
 
-    По умолчанию возвращается компактная запись без аннотаций и ключевых слов:
-    полный текст нужен только карточке работы. full=true оставлен для выгрузок.
+    Отдаётся одна страница — не больше 100 записей. Полный список из 2486
+    работ весит около 2 МБ и на слабом канале выглядел как зависшая страница:
+    «Загрузка публикаций…» висела минутами. `total` — число работ после
+    фильтров, а не размер страницы, поэтому счётчики и показатели не меняются
+    при переходе между страницами.
+
+    По умолчанию запись компактная, без аннотаций и ключевых слов: полный
+    текст нужен только карточке работы. `full=true` оставлен для выгрузок —
+    они идут теми же страницами limit/offset.
     """
     passport = _passport_dict(_passport_row())
     all_items = _all_publications(passport)
@@ -680,14 +689,20 @@ def list_publications(
                 continue
         items.append(publication)
 
+    page_items = items[offset:offset + limit]
+
     exclusions = [
         dict(row) for row in query(
             "SELECT reason, source_title, kept_as FROM science_import_exclusions ORDER BY id"
         )
     ]
     return {
-        "items": items if full else [_publication_summary(item) for item in items],
+        "items": page_items if full else [
+            _publication_summary(item) for item in page_items
+        ],
         "total": len(items),
+        "limit": limit,
+        "offset": offset,
         "stats": stats,
         "filters": {
             "stages": [{"code": code, "title": title}
