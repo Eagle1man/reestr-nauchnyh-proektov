@@ -77,15 +77,13 @@ function Shell() {
         <nav className="topbar__nav" aria-label="Основная навигация">
           <NavLink to="/" end>Панель</NavLink>
           <NavLink to="/projects">Проекты</NavLink>
-          <NavLink to="/grants">Гранты</NavLink>
           <NavLink to="/reminders">Назначения</NavLink>
           {/* Раздел «Научная деятельность» по отдельному ТЗ мониторинга.
               Пункт меню доступен всегда: с миграцией 004 и импортом набора
               раздел отдаётся боевым API, а не только демонстрацией. */}
           <NavLink to="/science">Научная деятельность</NavLink>
-          <NavLink to="/journals">Каталог журналов</NavLink>
-          <NavLink to="/manuscripts">Публикационный цикл</NavLink>
-          <NavLink to="/publication-sources">Источники публикаций</NavLink>
+          {/* Publication-cycle экраны оставлены как прямые маршруты, но не
+              выводятся в меню: в первоначальном ТЗ их не было. */}
           <NavLink to="/transfer">Импорт и выгрузка</NavLink>
           <NavLink to="/admin">Администрирование</NavLink>
         </nav>
