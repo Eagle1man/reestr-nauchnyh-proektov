@@ -172,14 +172,15 @@ async def unhandled_handler(request: Request, exc: Exception):
 
 def _include_routers() -> None:
     from .api import (
-        admin, analytics, audit_api, auth, education, feedback, grants, programs,
-        projects, public_api, publication_compliance, publication_cycle, publication_lifecycle,
-        results, review, science, transfer, work,
+        admin, analytics, audit_api, auth, calendar, education, feedback, grants,
+        notifications, programs, projects, public_api, publication_compliance,
+        publication_cycle, publication_lifecycle, results, review, science,
+        transfer, work,
     )
     for module in (auth, programs, projects, work, review, results, education,
                    analytics, transfer, public_api, science, feedback, admin,
                    audit_api, grants, publication_cycle, publication_lifecycle,
-                   publication_compliance):
+                   publication_compliance, notifications, calendar):
         app.include_router(module.router)
 
 

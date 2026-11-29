@@ -1,6 +1,6 @@
 /** Управление учётными записями, справочниками и настройками (M-09). */
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, notifications, type NotificationDelivery, type NotificationSettings } from '../api';
 import { useAuth } from '../auth';
 import { Alert, Detail, ErrorAlert, Field, Spinner, Tabs } from '../components/ui';
 import { fmtDate } from '../format';
@@ -48,6 +48,7 @@ export default function AdminPage() {
           { key: 'roles', label: 'Роли' },
           { key: 'dicts', label: 'Справочники' },
           { key: 'settings', label: 'Настройки' },
+          { key: 'notifications', label: 'Уведомления' },
           { key: 'backup', label: 'Резервное копирование' },
           { key: 'feedback', label: 'Обращения' },
         ]}
@@ -58,6 +59,7 @@ export default function AdminPage() {
       {tab === 'roles' && <RolesTab />}
       {tab === 'dicts' && <DictsTab />}
       {tab === 'settings' && <SettingsTab />}
+      {tab === 'notifications' && <NotificationsTab />}
       {tab === 'backup' && <BackupTab />}
       {tab === 'feedback' && <AdminFeedbackTab />}
     </>
@@ -455,6 +457,221 @@ function SettingsTab() {
         <h2 className="card__title">Параметры окружения</h2>
         <Detail items={Object.entries(data.environment).map(
           ([key, value]) => [key, String(value)] as [string, string]) as [string, string][]} />
+      </div>
+    </>
+  );
+}
+
+function NotificationsTab() {
+  const [data, setData] = useState<NotificationSettings | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState('');
+  const [icsUrl, setIcsUrl] = useState('');
+  const [items, setItems] = useState<NotificationDelivery[]>([]);
+  const [email, setEmail] = useState({
+    enabled: false, from_address: '', smtp_host: '', smtp_port: '587', use_tls: true,
+  });
+  const [telegram, setTelegram] = useState({ enabled: false, chat_id: '' });
+
+  const load = useCallback(() => {
+    void notifications.settings().then((result) => {
+      setData(result);
+      const mail = result.channels.email;
+      setEmail({
+        enabled: mail.enabled,
+        from_address: String(mail.config.from_address ?? ''),
+        smtp_host: String(mail.config.smtp_host ?? ''),
+        smtp_port: String(mail.config.smtp_port ?? '587'),
+        use_tls: mail.config.use_tls !== false,
+      });
+      const tg = result.channels.telegram;
+      setTelegram({ enabled: tg.enabled, chat_id: String(tg.config.chat_id ?? '') });
+    }).catch(setError);
+  }, []);
+
+  useEffect(load, [load]);
+
+  const loadDeliveries = useCallback(() => {
+    void notifications.deliveries(20).then((r) => setItems(r.items)).catch(setError);
+  }, []);
+
+  async function save() {
+    setError(null);
+    try {
+      await notifications.saveSettings({
+        email: {
+          enabled: email.enabled,
+          config: {
+            from_address: email.from_address,
+            smtp_host: email.smtp_host,
+            smtp_port: Number(email.smtp_port) || 587,
+            use_tls: email.use_tls,
+          },
+        },
+        telegram: { enabled: telegram.enabled, config: { chat_id: telegram.chat_id } },
+      });
+      setNotice('Каналы сохранены. Пароль SMTP и токен Telegram задаются в .env.');
+      load();
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  async function testQueue() {
+    setError(null);
+    try {
+      const result = await notifications.testQueue();
+      setNotice(result.queued
+        ? `В очередь добавлено пробных сообщений: ${result.queued}. Отправка — отдельным запуском.`
+        : result.note);
+      loadDeliveries();
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  async function rotateIcs() {
+    setError(null);
+    try {
+      const result = await notifications.rotateIcs();
+      setIcsUrl(result.url);
+      setNotice('Ссылка календаря выпущена. Она показывается один раз; старая отозвана.');
+      load();
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  if (!data) return <Spinner />;
+
+  return (
+    <>
+      {notice && <Alert kind="ok">{notice}</Alert>}
+      <ErrorAlert error={error} />
+      {!data.enabled && (
+        <Alert kind="warn">
+          Отправка выключена: <code>NOTIFICATIONS_ENABLED=false</code>. Очередь можно
+          наполнять, письма и сообщения не уходят. Включение — только в окружении.
+        </Alert>
+      )}
+
+      <div className="card">
+        <h2 className="card__title">Каналы уведомлений</h2>
+        <p className="small muted">
+          {data.note} Сейчас в очереди: {data.pending}.
+        </p>
+
+        <h3>Электронная почта</h3>
+        <p className="small muted">
+          Готовность: {data.channels.email.status.configured ? 'настроен' : 'не настроен'}
+          {data.channels.email.status.reason ? ` — ${data.channels.email.status.reason}` : ''}.
+        </p>
+        <label className="small">
+          <input type="checkbox" checked={email.enabled}
+            onChange={(e) => setEmail({ ...email, enabled: e.target.checked })} />
+          {' '}канал включён
+        </label>
+        <Field label="Адрес отправителя" hint="Поле From в письме">
+          <input type="text" value={email.from_address}
+            onChange={(e) => setEmail({ ...email, from_address: e.target.value })} />
+        </Field>
+        <Field label="SMTP-хост" hint="Порт и TLS можно задать здесь; пароль — только в .env">
+          <input type="text" value={email.smtp_host}
+            onChange={(e) => setEmail({ ...email, smtp_host: e.target.value })} />
+        </Field>
+        <Field label="SMTP-порт">
+          <input type="number" value={email.smtp_port}
+            onChange={(e) => setEmail({ ...email, smtp_port: e.target.value })} />
+        </Field>
+        <label className="small">
+          <input type="checkbox" checked={email.use_tls}
+            onChange={(e) => setEmail({ ...email, use_tls: e.target.checked })} />
+          {' '}STARTTLS
+        </label>
+
+        <h3>Telegram</h3>
+        <p className="small muted">
+          Готовность: {data.channels.telegram.status.configured ? 'настроен' : 'не настроен'}
+          {data.channels.telegram.status.reason ? ` — ${data.channels.telegram.status.reason}` : ''}.
+        </p>
+        <label className="small">
+          <input type="checkbox" checked={telegram.enabled}
+            onChange={(e) => setTelegram({ ...telegram, enabled: e.target.checked })} />
+          {' '}канал включён
+        </label>
+        <Field label="chat_id" hint="Токен бота задаётся только в .env: TELEGRAM_BOT_TOKEN">
+          <input type="text" value={telegram.chat_id}
+            onChange={(e) => setTelegram({ ...telegram, chat_id: e.target.value })} />
+        </Field>
+
+        <div className="btn-row">
+          <button className="btn" type="button" onClick={() => void save()}>
+            Сохранить каналы
+          </button>
+          <button className="btn btn--secondary" type="button" onClick={() => void testQueue()}>
+            Пробное в очередь
+          </button>
+          <button className="btn btn--secondary" type="button" onClick={() => void rotateIcs()}>
+            Новая ссылка календаря
+          </button>
+          <button className="btn btn--secondary" type="button" onClick={loadDeliveries}>
+            Показать доставки
+          </button>
+        </div>
+
+        {icsUrl && (
+          <>
+            <Field label="Ссылка ICS" hint="Показывается один раз. Старая ссылка уже отозвана.">
+              <input type="text" readOnly value={icsUrl} onFocus={(e) => e.currentTarget.select()} />
+            </Field>
+            <p className="small muted">{data.ics.note}</p>
+          </>
+        )}
+      </div>
+
+      {items.length > 0 && (
+        <div className="card">
+          <h2 className="card__title">Последние доставки</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Статус</th><th>Правило</th><th>Сообщение</th><th>Получатель</th><th>Создано</th></tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.status}</td>
+                    <td>{item.rule_code}</td>
+                    <td>{item.title}{item.last_error ? ` — ${item.last_error}` : ''}</td>
+                    <td>{item.recipient_email || '—'}</td>
+                    <td className="nowrap">{item.created_at}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <h2 className="card__title">Правила напоминаний</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Код</th><th>Правило</th><th>За дней до срока</th><th>Состояние</th></tr>
+            </thead>
+            <tbody>
+              {data.rules.map((rule) => (
+                <tr key={rule.code}>
+                  <td className="nowrap">{rule.code}</td>
+                  <td>{rule.title}</td>
+                  <td>{rule.lead_days}</td>
+                  <td>{rule.enabled ? 'включено' : 'выключено'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </>
   );

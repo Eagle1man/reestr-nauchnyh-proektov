@@ -47,6 +47,10 @@ export default function RemindersPage() {
             Срочно: {data.counts.critical} · Важно: {data.counts.high} ·{' '}
             В работе: {data.counts.normal}
           </p>
+          <p className="small muted">
+            Почтовые и Telegram-напоминания, а также ссылку календаря настраивает
+            администратор: «Администрирование → Уведомления».
+          </p>
         </div>
       </div>
 

@@ -333,6 +333,50 @@ def reminders(actor: CurrentActor):
             "link": f"/dissertations/{row['id']}",
         })
 
+    # M9: контрольные точки и открытые задачи публикационного цикла входят в
+    # ту же личную сводку. Прежние поля не меняются — добавляются только
+    # новые элементы со своими kind.
+    if person_id:
+        for row in query(
+            "SELECT m.id, m.title, m.planned_date, m.project_id, m.status,"
+            " p.code, p.title AS project_title"
+            " FROM milestones m JOIN projects p ON p.id = m.project_id"
+            " WHERE m.archived_at IS NULL AND p.archived_at IS NULL"
+            " AND m.status NOT IN ('done','cancelled')"
+            " AND (m.responsible_person_id = ?"
+            "      OR (m.responsible_person_id IS NULL AND p.leader_person_id = ?))"
+            " ORDER BY m.planned_date LIMIT 30", (person_id, person_id)):
+            overdue = bool(row["planned_date"]) and row["planned_date"] < today_iso()
+            items.append({
+                "kind": "milestone",
+                "severity": "high" if overdue else "normal",
+                "title": f"Контрольная точка: {row['code']}",
+                "detail": f"«{row['title']}» — плановый срок "
+                          f"{fmt_date(row['planned_date'])}"
+                          + (" (просрочена)" if overdue else ""),
+                "due_at": row["planned_date"],
+                "link": f"/projects/{row['project_id']}",
+                "project_id": row["project_id"],
+            })
+
+    for row in query(
+        "SELECT t.id, t.title, t.due_at, t.manuscript_id,"
+        " m.title AS manuscript_title"
+        " FROM publication_manuscript_tasks t"
+        " JOIN publication_manuscripts m ON m.id = t.manuscript_id"
+        " WHERE t.status = 'open' AND m.created_by = ?"
+        " ORDER BY t.due_at LIMIT 30", (actor.id,)):
+        overdue = bool(row["due_at"]) and row["due_at"] < today_iso()
+        items.append({
+            "kind": "publication_task",
+            "severity": "high" if overdue else "normal",
+            "title": "Задача публикационного цикла",
+            "detail": f"«{row['manuscript_title'][:80]}»: {row['title']}"
+                      + (f"; срок {fmt_date(row['due_at'])}" if row["due_at"] else ""),
+            "due_at": row["due_at"],
+            "link": "/manuscripts",
+        })
+
     order = {"critical": 0, "high": 1, "normal": 2}
     items.sort(key=lambda i: order.get(i["severity"], 3))
     return {"items": items[:50],

@@ -1150,3 +1150,98 @@ export const journals = {
   financeQuote: (id: string, grantId = '') => api<FinanceQuote>(
     `/api/publication-cycle/journals/${encodeURIComponent(id)}/finance/quote${grantId ? `?grant_id=${encodeURIComponent(grantId)}` : ''}`),
 };
+// ---------------------------------------------------------------------------
+//  M9: reminders and notifications
+// ---------------------------------------------------------------------------
+
+export interface NotificationChannelStatus {
+  configured: boolean;
+  reason: string;
+  host?: string;
+  port?: number;
+  from_address?: string;
+  auth_configured?: boolean;
+  chat_id_set?: boolean;
+  token_set?: boolean;
+}
+
+export interface NotificationChannelSettings {
+  kind: 'email' | 'telegram';
+  title: string;
+  enabled: boolean;
+  config: Record<string, string | number | boolean>;
+  status: NotificationChannelStatus;
+}
+
+export interface NotificationRule {
+  code: string;
+  title: string;
+  description: string | null;
+  severity: 'critical' | 'high' | 'normal';
+  lead_days: number;
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationSettings {
+  enabled: boolean;
+  channels: { email: NotificationChannelSettings; telegram: NotificationChannelSettings };
+  ics: {
+    rotation: number; rotated_at: string | null; token_present: boolean;
+    feed_path: string; note: string;
+  };
+  rules: NotificationRule[];
+  pending: number;
+  note: string;
+}
+
+export interface NotificationDelivery {
+  id: string;
+  rule_code: string;
+  channel_kind: string;
+  recipient_email: string | null;
+  entity_type: string;
+  entity_id: string;
+  title: string;
+  status: 'queued' | 'sending' | 'sent' | 'failed' | 'skipped' | 'dry_run';
+  attempts: number;
+  last_error: string | null;
+  due_at: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface NotificationRunResult {
+  mode: string;
+  dry_run: boolean;
+  queue?: { queued: number; skipped: number; candidates: number; note?: string };
+  dispatch?: {
+    status?: string; sent: number; skipped: number; failed: number;
+    would_send?: number; note?: string;
+  };
+}
+
+export const notifications = {
+  settings: () => api<NotificationSettings>('/api/notifications/settings'),
+  saveSettings: (body: {
+    email?: { enabled: boolean; config: Record<string, string | number | boolean> };
+    telegram?: { enabled: boolean; config: Record<string, string | number | boolean> };
+  }) => api<NotificationSettings>('/api/notifications/settings', { method: 'PUT', body }),
+  testQueue: () => api<{ queued: number; channels: number; note: string }>(
+    '/api/notifications/test-queue', { method: 'POST' }),
+  rotateIcs: () => api<{
+    token: string; url: string; rotation: number; rotated_at: string | null; note: string;
+  }>('/api/notifications/ics/rotate', { method: 'POST' }),
+  deliveries: (limit = 20) => api<{ items: NotificationDelivery[] }>(
+    `/api/notifications/deliveries?limit=${limit}`),
+  runs: (limit = 20) => api<{ items: Record<string, unknown>[] }>(
+    `/api/notifications/runs?limit=${limit}`),
+  rules: () => api<{ items: NotificationRule[] }>('/api/notifications/rules'),
+  saveRule: (code: string, body: { enabled?: boolean; lead_days?: number }) =>
+    api<NotificationRule>(`/api/notifications/rules/${encodeURIComponent(code)}`,
+      { method: 'PUT', body }),
+  run: (mode: 'queue' | 'dispatch' | 'all', dryRun = false) =>
+    api<NotificationRunResult>('/api/notifications/run',
+      { method: 'POST', body: { mode, dry_run: dryRun } }),
+};
