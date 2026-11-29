@@ -21,7 +21,8 @@ from ..access import AccessDenied
 from ..config import settings
 from ..db import execute, query, query_one, transaction
 from ..domain.taxonomy import ROLE_PRORECTOR, ROLE_SECRETARY, ROLE_SYSADMIN
-from ..services import publication_currency, publication_journals as journal_catalog
+from ..services import publication_currency, publication_finance, publication_finance_parser
+from ..services import publication_journals as journal_catalog
 from ..services import publication_ranking, publication_sources as source_etl
 from ..services import publication_terms
 from ..utils import new_id, now_iso
@@ -504,6 +505,27 @@ def journal_apc_conversion(actor: CurrentActor, journal_id: str,
                               option["original"]["value"], option["original"]["currency"], to)})
     return {"journal_id": journal["id"], "to": to, "options": converted,
             "usable": any(item["result"].get("usable") for item in converted)}
+
+
+@router.get("/journals/{journal_id}/finance/quote")
+def journal_finance_quote(actor: CurrentActor, journal_id: str,
+                          grant_id: str = Query(default="", max_length=100)):
+    try:
+        return publication_finance.quote(journal_id, grant_id or None)
+    except publication_finance.FinanceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+    except journal_catalog.JournalNotFound:
+        raise HTTPException(status_code=404, detail="Журнал не найден") from None
+
+
+@router.post("/finance/import/preview", status_code=200)
+async def finance_import_preview(actor: CurrentActor, file: UploadFile = File(...)):
+    _require_manage(actor)
+    raw = await file.read(publication_finance_parser.MAX_BYTES + 1)
+    try:
+        return publication_finance_parser.parse(file.filename or "", raw)
+    except publication_finance_parser.FinanceParseError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
 
 
 @router.post("/journals/rank")

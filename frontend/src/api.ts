@@ -923,6 +923,18 @@ export interface RankFactor {
   explanation: string; claim_ids: string[];
 }
 
+export interface FinanceQuote {
+  journal_id: string; title: string; currency: string; gross_rub: number | null;
+  waiver: { kind: string; percent: number | null; status: string; claim_id: string | null; label: string; reason?: string | null };
+  agreement: { kind: string; percent: number | null; status: string; claim_id: string | null; label: string; reason?: string | null;
+               agreement_id?: string; funder?: string; valid_until?: string };
+  waiver_amount_rub: number | null; agreement_amount_rub: number | null;
+  discount_percent: number; net_rub: number | null;
+  grant: { grant_id: string; funder: string; title: string; ceiling: number | null; usable: boolean; reason?: string } | null;
+  grant_remaining_rub: number | null; decision: string; reason: string;
+  apc_claims: unknown[]; note: string;
+}
+
 export interface RankResponse {
   profile: { profile_id: string; title: string; weights: Record<string, number>; source_claim_ids: string[] };
   items: { journal_id: string; title: string; score: number | null; coverage: number;
@@ -1100,4 +1112,6 @@ export const journals = {
   }>(`/api/publication-cycle/journals/${encodeURIComponent(id)}/apc/conversion?to=${to}`),
   rank: (body: { profile_id: string; ids: string[]; terms?: string; budget_rub?: number }) =>
     api<RankResponse>('/api/publication-cycle/journals/rank', { method: 'POST', body }),
+  financeQuote: (id: string, grantId = '') => api<FinanceQuote>(
+    `/api/publication-cycle/journals/${encodeURIComponent(id)}/finance/quote${grantId ? `?grant_id=${encodeURIComponent(grantId)}` : ''}`),
 };

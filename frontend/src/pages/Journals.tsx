@@ -9,6 +9,7 @@ import {
   JournalResolution,
   JournalSearchParams,
   JournalSummary,
+  FinanceQuote,
   RankResponse,
   RequirementSet,
   compliance,
@@ -362,10 +363,19 @@ export default function JournalsPage() {
 function JournalDetails({ id, onClose }: { id: string; onClose: () => void }) {
   const [card, setCard] = useState<JournalDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [grantId, setGrantId] = useState('');
+  const [finance, setFinance] = useState<FinanceQuote | null>(null);
+  const [financeBusy, setFinanceBusy] = useState(false);
+  const [financeError, setFinanceError] = useState<unknown>(null);
   useEffect(() => {
-    setCard(null); setError(null);
+    setCard(null); setError(null); setFinance(null); setGrantId('');
     void journals.get(id).then(setCard).catch(setError);
   }, [id]);
+  async function runFinance() {
+    setFinanceBusy(true); setFinanceError(null);
+    try { setFinance(await journals.financeQuote(id, grantId.trim())); }
+    catch (err) { setFinanceError(err); } finally { setFinanceBusy(false); }
+  }
   return (
     <section className="card">
       <div className="btn-row">
@@ -409,6 +419,32 @@ function JournalDetails({ id, onClose }: { id: string; onClose: () => void }) {
               ))}</ul>
             </details>
           )}
+          <div className="card">
+            <h3>Финансирование APC</h3>
+            <ErrorAlert error={financeError} />
+            <div className="grid grid--2">
+              <Field label="ID гранта/конкурса" hint="Потолок funding_max, не подтверждённый остаток">
+                <input value={grantId} onChange={(e) => setGrantId(e.target.value)} placeholder="например, grant-id" />
+              </Field>
+              <div style={{ alignSelf: 'end' }}>
+                <button className="btn btn--secondary" type="button" disabled={financeBusy} onClick={() => void runFinance()}>
+                  {financeBusy ? 'Расчёт…' : 'Рассчитать'}
+                </button>
+              </div>
+            </div>
+            {finance && (
+              <div className="small">
+                <p><strong>{finance.decision}</strong> — {finance.reason}</p>
+                <p>APC: {finance.gross_rub ?? '—'} RUB · waiver: {finance.waiver_amount_rub ?? '—'} ·
+                  agreement: {finance.agreement_amount_rub ?? '—'} · итого: {finance.net_rub ?? '—'} RUB</p>
+                <p>Waiver: {finance.waiver.status}, claim {finance.waiver.claim_id ?? '—'} ·
+                  agreement: {finance.agreement.status}, claim {finance.agreement.claim_id ?? '—'}</p>
+                {finance.grant && <p>Грант: {finance.grant.funder} — {finance.grant.title}; потолок {finance.grant.ceiling ?? '—'} RUB;
+                  остаток {finance.grant_remaining_rub ?? '—'}</p>}
+                <p className="muted">{finance.note}</p>
+              </div>
+            )}
+          </div>
           <ResolutionView label="Лицензия" resolution={card.oa.license} />
           <ResolutionView label="Waiver" resolution={card.oa.waiver} />
           {card.oa.evidence && card.oa.evidence.length > 0 && (
