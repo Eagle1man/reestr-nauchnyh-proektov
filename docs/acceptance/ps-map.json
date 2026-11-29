@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "source": "Приложение В ТЗ v1.0 от 06.10.2026 (нумерация ПС-01…ПС-22)",
+  "note": "Карта составлена по фактическому содержимому тестов, а не по номеру в имени файла. В test_ps01_22_acceptance.py часть номеров не совпадает с Приложением В: это зафиксировано в discrepancies. Записи с status=human_required автоматическими тестами не подтверждаются. coverage=partial означает, что автоматический тест проверяет ключевую часть сценария, но не весь сквозной цикл.",
+  "scenarios": [
+    {
+      "code": "ПС-01",
+      "expected": "Доступ только при корректных учётных данных; служебные сведения не раскрываются",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps01_access_only_with_correct_credentials"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-02",
+      "expected": "Каждый пользователь видит только разрешённые записи и действия",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps02_visibility_by_role_and_relation"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-03",
+      "expected": "Карточка сохранена, присвоен уникальный номер",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps03_creation_assigns_number"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-04",
+      "expected": "Переход заблокирован, показан точный перечень незаполненных полей",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps04_incompleteness_blocks_with_exact_field_list"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-05",
+      "expected": "Предложен полный маршрут, основание сохранено",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps05_full_route_requires_reason"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-06",
+      "expected": "Упрощённый проект проходит цикл проверки, запуска, выполнения, экспертизы и приёмки",
+      "coverage": "partial",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps06_simplified_route_requires_no_full_reasons"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-07",
+      "expected": "Эксперт получил только назначенные материалы; заключение и решение записаны",
+      "coverage": "partial",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps07_expert_assignment_and_conflict_of_interest"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-08",
+      "expected": "Самоотвод закрывает доступ, назначается замена, событие сохранено",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps08_no_conflict_declaration_or_recusal"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-09",
+      "expected": "Недопустимый переход заблокирован с причиной",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps09_invalid_transition_blocked_with_reasons"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-10",
+      "expected": "Просрочка формирует жёлтый индикатор, статус не меняется",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps10_overdue_milestone_raises_risk_not_status"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-11",
+      "expected": "Результат связан с проектом и отражён в панели",
+      "coverage": "partial",
+      "tests": [
+        "backend/tests/test_ps01_22_acceptance.py::test_ps13_result_is_confirmable_record",
+        "backend/tests/test_import_export.py::test_export_exports_results_too"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-12",
+      "expected": "Связь одного результата с двумя проектами видна в обеих карточках, общий показатель равен единице",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps12_single_result_counts_once"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-13",
+      "expected": "Сохранены прежнее и новое значения, автор и время изменения",
+      "tests": [
+        "backend/tests/test_ps01_22_acceptance.py::test_ps16_audit_records_old_new_author_and_time",
+        "backend/tests/test_audit.py::test_card_change_records_old_and_new_value"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-14",
+      "expected": "Поиск и фильтры показывают только соответствующие и разрешённые записи",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps14_search_and_filters_respect_rights"],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-15",
+      "expected": "Выгрузка содержит разрешённые поля, фильтры, дату и корректную кодировку",
+      "tests": [
+        "backend/tests/test_import_export.py::test_export_contains_generation_date_and_filters",
+        "backend/tests/test_import_export.py::test_export_columns_follow_the_approved_list",
+        "backend/tests/test_import_export.py::test_csv_export_has_bom_for_cyrillic"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-16",
+      "expected": "Импорт: предпросмотр без записи, построчные ошибки, подтверждение без повторного ввода",
+      "tests": [
+        "backend/tests/test_import_export.py::test_preview_does_not_change_working_data",
+        "backend/tests/test_import_export.py::test_protocol_reports_field_and_reason_for_every_error",
+        "backend/tests/test_import_export.py::test_confirm_loads_only_rows_without_errors"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-17",
+      "expected": "Открытый предпросмотр содержит только утверждённые поля",
+      "tests": [
+        "backend/tests/test_ps01_22_acceptance.py::test_ps19_preview_withholds_closed_fields",
+        "backend/tests/test_public_api.py::test_public_card_contains_only_whitelisted_keys"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-18",
+      "expected": "Проект без разрешения отсутствует в публичной выгрузке и интерфейсе",
+      "tests": [
+        "backend/tests/test_ps01_22_acceptance.py::test_ps18_unpublished_project_absent_publicly",
+        "backend/tests/test_public_api.py::test_unpublished_project_returns_404_not_403"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-19",
+      "expected": "Резервное восстановление возвращает карточки, связи, статусы и журнал",
+      "coverage": "partial",
+      "tests": [
+        "backend/tests/test_backup.py::test_restore_returns_data_to_previous_state",
+        "backend/tests/test_backup.py::test_restore_takes_safety_backup_before_replacing",
+        "backend/tests/test_m11_hardening.py::test_restore_returns_storage_files_from_archive"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-20",
+      "expected": "50 одновременных пользователей без потери данных; 95% операций в нормативе",
+      "tests": [
+        "backend/tests/test_ps01_22_acceptance.py::test_ps20_fifty_concurrent_authorized_users",
+        "backend/tests/test_concurrency.py::test_fifty_parallel_authorized_requests_all_succeed",
+        "backend/tests/test_concurrency.py::test_fifty_parallel_writes_lose_nothing"
+      ],
+      "status": "automated"
+    },
+    {
+      "code": "ПС-21",
+      "expected": "Основные действия доступны в поддерживаемых браузерах; публичная часть адаптивна",
+      "tests": [],
+      "status": "human_required",
+      "note": "Автотест test_ps21_optimistic_locking_prevents_silent_overwrite проверяет блокировку версий, а не браузеры. Проверка Safari на физических устройствах не выполнялась — оборудование не предоставлено."
+    },
+    {
+      "code": "ПС-22",
+      "expected": "Блокировка пользователя прекращает доступ, данные и история сохраняются",
+      "tests": ["backend/tests/test_ps01_22_acceptance.py::test_ps22_lockout_after_five_attempts_keeps_data"],
+      "status": "automated"
+    }
+  ],
+  "discrepancies": [
+    {
+      "file": "backend/tests/test_ps01_22_acceptance.py",
+      "issue": "Номера в именах тестов местами расходятся с Приложением В",
+      "details": {
+        "test_ps11_*": "проверяют контрольные точки, а ПС-11 в Приложении В — регистрация результата",
+        "test_ps13_*": "проверяет результат как запись, а ПС-13 — сохранение прежнего/нового значения",
+        "test_ps15_*": "проверяет решение, а ПС-15 — выгрузку",
+        "test_ps16_*": "проверяет журнал, а ПС-16 — импорт",
+        "test_ps19_*": "проверяет публичный предпросмотр, а ПС-19 — резервное восстановление",
+        "test_ps21_*": "проверяет оптимистическую блокировку, а ПС-21 — браузеры и мобильный экран"
+      }
+    }
+  ]
+}

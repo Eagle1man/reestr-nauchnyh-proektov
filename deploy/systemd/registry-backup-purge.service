@@ -1,0 +1,30 @@
+# Уборка устаревших ежедневных копий (п.11.4 ТЗ).
+#
+# Ежедневные копии хранятся не менее 30 календарных дней. Уборка запускается
+# отдельным таймером, а не внутри создания копии: иначе срок хранения зависел
+# бы от того, создалась ли копия сегодня. Недельные и предобновленческие копии
+# сохраняются независимо от возраста (см. SERVICE_PREFIXES в app/backup.py).
+#
+#   cp deploy/systemd/registry-backup-purge.{service,timer} /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now registry-backup-purge.timer
+#   systemctl list-timers registry-backup-purge.timer
+
+[Unit]
+Description=Уборка устаревших резервных копий реестра
+After=registry-backup.service
+
+[Service]
+Type=oneshot
+User=registry
+Group=registry
+WorkingDirectory=/opt/registry
+EnvironmentFile=/opt/registry/.env
+
+ExecStart=/opt/registry/.venv/bin/python backend/scripts/backup.py --purge
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=registry-backup-purge
+
+Nice=10
+IOSchedulingClass=idle

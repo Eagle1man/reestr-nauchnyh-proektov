@@ -4,7 +4,7 @@
 # должна лежать ОТДЕЛЬНО от них, чтобы потеря сервера не уничтожила всё.
 # Скопируйте на носитель, вынесенный за пределы сервера:
 #   .venv/bin/python backend/scripts/backup.py --weekly
-#   # затем перенесите свежий registry-weekly-*.sqlite3 на внешний носитель.
+#   # затем перенесите свежий комплект weekly-* на внешний носитель.
 #
 # Здесь вариант с rsync в отдельный каталог/том:
 #   cp deploy/systemd/registry-backup-weekly.{service,timer} /etc/systemd/system/
@@ -24,7 +24,7 @@ ExecStart=/opt/registry/.venv/bin/python backend/scripts/backup.py --weekly
 # Копия забирается на отдельный носитель. Каталог назначения — на согласовании
 # с владельцем инфраструктуры.
 # ExecStartPost=/usr/bin/rsync -a --remove-shorter \
-#     /opt/registry/backups/registry-weekly-*.sqlite3 \
+#     /opt/registry/backups/weekly-* \
 #     /mnt/registry-offsite/registry/
 
 StandardOutput=journal

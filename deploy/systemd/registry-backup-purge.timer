@@ -1,0 +1,12 @@
+[Unit]
+Description=Ежедневная уборка устаревших резервных копий (п.11.4 ТЗ)
+Documentation=file:/opt/registry/docs/ИНСТРУКЦИЯ-РАЗВЁРТЫВАНИЯ.md
+
+[Timer]
+# Позже ежедневной копии (03:17), чтобы не удалить только что созданную.
+OnCalendar=*-*-* 04:47:00
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

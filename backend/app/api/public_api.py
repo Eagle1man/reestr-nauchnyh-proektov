@@ -107,9 +107,10 @@ def public_response(request: Request, payload: dict | list,
         "X-Registry-Generated-At": now_iso(),
         "X-Registry-Version": "v1",
     }
-    if settings.public_allowed_origins:
-        headers["Access-Control-Allow-Origin"] = ",".join(settings.public_allowed_origins)
-        headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    # CORS не дублируется здесь: его ставит единое middleware приложения по
+    # CORS_ORIGINS/PUBLIC_ALLOWED_ORIGINS. Иначе в ответе оказывались два
+    # источника истины, а список доменов через запятую в одном заголовке
+    # недопустим по спецификации CORS.
     return JSONResponse(status_code=status_code, content=payload, headers=headers)
 
 
