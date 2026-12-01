@@ -1,8 +1,8 @@
 latin_name;ru_name;confidence;source;note
 Abolemova N.M.;Аболемова Н.М.;high;manual;
-Akperov Gurru I.;Акперов Гурру И.;low;manual;имя записано отдельным словом
+Akperov Gurru I.;Акперов Гурру Имран оглы;low;site;написание с iubip.ru (сведения об образовательной организации)
 Akperov I.G.;Акперов И.Г.;high;manual;
-Akperov Imran G.;Акперов Имран Г.;low;manual;имя записано отдельным словом
+Akperov Imran G.;Акперов Имран Гурру оглы;low;site;написание с iubip.ru (сведения об образовательной организации)
 Aleksandrova Y.E.;Александрова Я.Е.;high;publication;вариант из загруженных публикаций
 Aliev Emil Intigamovich;Алиев Эмиль Интигамович;high;manual;полное имя в источнике
 Arajan M.G.;Араджан М.Г.;low;manual;варианты: Араджан / Араян
@@ -18,20 +18,20 @@ Byundyugova T.V.;Бюндюгова Татьяна Вячеславовна;high
 Chetverikov V. A.;Четвериков Виктор Андреевич;high;publication;вариант из загруженных публикаций
 Chimich Marina Nikolaevna;Чимич Марина Николаевна;high;manual;полное имя в источнике
 Chobanyan S.A.;Чобанян С.А.;high;manual;
-Cемерентьева М.А.;Семерентьева М.А.;high;manual;смешанная раскладка (латиница в кириллице)
+Cемерентьева М.А.;Семерентьева Марианна Алексеевна;high;site;написание с iubip.ru (сведения об образовательной организации)
 Dashkevich V.P.;Дашкевич В.П.;high;manual;
 Dashko Y.;Дашко Ю.;low;manual;инициал уточнить
-Degtyarev V.V.;Дегтярев В.В.;high;manual;
+Degtyarev V.V.;Дегтярев Владимир Владимирович;high;site;написание с iubip.ru (сведения об образовательной организации)
 Deikina Yu.L.;Деикина Ю.Л.;high;manual;
 Denisov M.M.;Денисов М.М.;high;manual;
-Dinnik D.I.;Дынник Д.И.;high;publication;вариант из загруженных публикаций
+Dinnik D.I.;Дынник Дмитрий Игоревич;high;site;написание с iubip.ru (сведения об образовательной организации)
 Dobrosotskaya S.Yu.;Добросоцкая Светлана Юрьевна;high;publication;вариант из загруженных публикаций
 Dyu V.E.;Дю В.Е.;high;manual;
 Elena A.L.;Елена А.Л.;low;manual;в источнике имя вместо фамилии
 Elizarova V.Yu.;Елизарова В.Ю.;high;publication;вариант из загруженных публикаций
 Epova A.;Епова А.;high;manual;
 Fomenko D.;Фоменко Д.;high;manual;
-Galoyan Y.E.;Галоян Я.Э.;high;publication;вариант из загруженных публикаций
+Galoyan Y.E.;Галоян Яна Эдуардовна;high;site;написание с iubip.ru (сведения об образовательной организации)
 Galuza A.I.;Галуза А.И.;high;manual;
 Garbuzlaeva A.A.;Гарбузлаева А.А.;high;manual;
 Gedakyan D.A.;Гедакян Д.А.;high;publication;вариант из загруженных публикаций
@@ -41,7 +41,7 @@ Grigoryan A.S.;Григорян А.С.;high;manual;
 Hakimi Z.;Хакими З.;low;manual;иностранное имя
 Hussaini S.M.;Хуссейни С.М.;low;manual;иностранное имя
 Imran G.A.;Имран Г.А.;low;manual;в источнике имя вместо фамилии
-Kabanenko M.N.;Кабаненко М.Н.;high;publication;вариант из загруженных публикаций
+Kabanenko M.N.;Кабаненко Михаил Николаевич;high;site;написание с iubip.ru (сведения об образовательной организации)
 Kachurina V.A.;Качурина В.А.;high;manual;
 Kadkalo К.Н.;Кадкало К.Н.;high;manual;смешанная раскладка (латиница в кириллице)
 Kalbaeva A.I.;Калбаева А.И.;high;manual;
@@ -120,7 +120,7 @@ Zibenkes O.K.;Зибенкес О.К.;high;publication;вариант из за�
 Гeчep Т.;Гечер Т.;high;manual;смешанная раскладка (латиница в кириллице)
 Демирчян A.A.;Демирчян А.А.;high;manual;смешанная раскладка (латиница в кириллице)
 Жмырко A.O.;Жмырко А.О.;high;manual;смешанная раскладка (латиница в кириллице)
-Жуков A.A.;Жуков А.А.;high;manual;смешанная раскладка (латиница в кириллице)
+Жуков A.A.;Жуков Алексей Александрович;high;site;написание с iubip.ru (сведения об образовательной организации)
 Кобзева C. C.;Кобзева С.С.;high;manual;смешанная раскладка (латиница в кириллице)
 Кузнецова A.A.;Кузнецова А.А.;high;manual;смешанная раскладка (латиница в кириллице)
 Мейгеш A.A.;Мейгеш А.А.;high;manual;смешанная раскладка (латиница в кириллице)

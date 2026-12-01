@@ -205,6 +205,26 @@ def test_localize_name_uses_reference() -> None:
     assert localize_name("Орлов А.С.") is None
 
 
+def test_manual_additions_are_idempotent(tmp_path: Path) -> None:
+    conn = make_db(tmp_path)
+    additions = [{"full_name": "Орлов Д.И.", "work_place": "Южный университет (ИУБиП)",
+                  "position": "", "category": "staff", "note": "вручную"}]
+    with conn:
+        assert migration.add_missing_persons(conn, additions, "admin") == 1
+    with conn:
+        assert migration.add_missing_persons(conn, additions, "admin") == 0
+    assert conn.execute("SELECT COUNT(*) FROM persons WHERE full_name='Орлов Д.И.'").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0] == 1
+
+
+def test_manual_addition_skips_existing_person(tmp_path: Path) -> None:
+    conn = make_db(tmp_path)
+    conn.execute("INSERT INTO persons (id, full_name) VALUES (?,?)", ("p1", "Орлов Д.И."))
+    additions = [{"full_name": "Орлов Д.И.", "category": "staff"}]
+    assert migration.add_missing_persons(conn, additions, "admin") == 0
+    assert conn.execute("SELECT COUNT(*) FROM persons").fetchone()[0] == 1
+
+
 def test_shipped_mapping_is_consistent() -> None:
     mapping = migration.load_map(migration.DEFAULT_MAP)
     assert len(mapping) >= 130

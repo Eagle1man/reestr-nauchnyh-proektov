@@ -47,6 +47,7 @@ if str(BACKEND) not in sys.path:
 from app.names_ru import has_latin, is_latin_only, load_name_map, normalize_work_place  # noqa: E402
 
 DEFAULT_MAP = BACKEND / "reference" / "persons_ru_names.csv"
+DEFAULT_ADDITIONS = BACKEND / "reference" / "persons_manual_additions.csv"
 
 # Таблицы, где person_id — ссылка на профиль. Порядок важен: сначала
 # «дочерние» связи, потом сам профиль.
@@ -235,6 +236,47 @@ def apply_changes(conn: sqlite3.Connection, plan: list[dict], actor: str) -> dic
     return counts
 
 
+def load_additions(path: Path) -> list[dict]:
+    """Люди, которых нужно завести вручную (нет ни в eLIBRARY, ни на сайте вуза)."""
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as handle:
+        return [row for row in csv.DictReader(handle, delimiter=";")
+                if (row.get("full_name") or "").strip()]
+
+
+def add_missing_persons(conn: sqlite3.Connection, additions: list[dict], actor: str) -> int:
+    active = {(row["full_name"] or "").strip().lower()
+              for row in conn.execute("SELECT full_name FROM persons WHERE archived_at IS NULL")}
+    keys = {name_key(row["full_name"]) for row in conn.execute(
+        "SELECT full_name FROM persons WHERE archived_at IS NULL")}
+    added = 0
+    for item in additions:
+        full_name = item["full_name"].strip()
+        if full_name.lower() in active or name_key(full_name) in keys:
+            continue
+        person_id = str(uuid.uuid4())
+        conn.execute(
+            "INSERT INTO persons (id, full_name, work_place, position, category,"
+            " created_at, created_by) VALUES (?,?,?,?,?,?,?)",
+            (person_id, full_name, item.get("work_place") or None,
+             item.get("position") or None, item.get("category") or "staff",
+             now_iso(), actor),
+        )
+        conn.execute(
+            "INSERT INTO audit_events (id, happened_at, user_id, user_login, group_name,"
+            " object_type, object_id, action, old_value, new_value, basis, outcome, ip_address)"
+            " VALUES (?, ?, NULL, ?, 'admin', 'person', ?, 'Изменение справочников',"
+            " NULL, ?, ?, 'ok', NULL)",
+            (str(uuid.uuid4()), now_iso(), actor, person_id,
+             json.dumps({"full_name": full_name, "work_place": item.get("work_place"),
+                         "added_by": actor}, ensure_ascii=False),
+             item.get("note") or "Добавление персоны вручную"),
+        )
+        added += 1
+    return added
+
+
 def backup_database(db_path: Path, backup_dir: Path) -> Path:
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -262,6 +304,10 @@ def main() -> int:
     parser.add_argument("--actor", default="admin", help="логин для журнала аудита")
     parser.add_argument("--backup-dir", default="", help="куда сделать копию базы перед записью")
     parser.add_argument("--report", default="", help="куда сохранить отчёт CSV")
+    parser.add_argument("--additions", default=str(DEFAULT_ADDITIONS),
+                        help="CSV с персонами для ручного добавления")
+    parser.add_argument("--skip-additions", action="store_true",
+                        help="не добавлять персон из CSV")
     args = parser.parse_args()
 
     db_path = Path(args.db).expanduser().resolve()
@@ -285,6 +331,8 @@ def main() -> int:
         print(f"  дублей с общими публикациями: {merged_with_overlap}")
         print(f"  однофамильцев без общих публикаций: {sum(1 for i in plan if i['same_name_twin'] and i['action'] != 'merge')}")
         print(f"  требуют сверки (confidence=low): {sum(1 for i in plan if i['confidence'] == 'low')}")
+        if not args.skip_additions:
+            print(f"  добавить вручную: {len(load_additions(Path(args.additions)))}")
 
         if not args.apply:
             for item in plan[:5]:
@@ -302,7 +350,9 @@ def main() -> int:
 
         with conn:
             applied = apply_changes(conn, plan, args.actor)
-        print(f"слито дублей: {applied['merge']}, переименовано: {applied['rename']}")
+            added = 0 if args.skip_additions else add_missing_persons(
+                conn, load_additions(Path(args.additions)), args.actor)
+        print(f"слито дублей: {applied['merge']}, переименовано: {applied['rename']}, добавлено: {added}")
         if args.report:
             write_report(Path(args.report), plan, applied=True)
             print(f"отчёт: {args.report}")
