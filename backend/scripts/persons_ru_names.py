@@ -44,7 +44,13 @@ BACKEND = Path(__file__).resolve().parent.parent
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
-from app.names_ru import has_latin, is_latin_only, load_name_map, normalize_work_place  # noqa: E402
+from app.names_ru import (  # noqa: E402
+    has_latin,
+    is_latin_only,
+    load_name_map,
+    name_key,
+    normalize_work_place,
+)
 
 DEFAULT_MAP = BACKEND / "reference" / "persons_ru_names.csv"
 DEFAULT_ADDITIONS = BACKEND / "reference" / "persons_manual_additions.csv"
@@ -72,16 +78,9 @@ def load_map(path: Path) -> dict[str, dict]:
 
 
 def name_key(full_name: str) -> tuple[str, str]:
-    """(фамилия, инициалы) — «Орлов А.С.» → («Орлов», «АС»).
-
-    Сравнивать ФИО целиком нельзя: один профиль хранит «Дынник Д. И.»,
-    другой — «Дынник Дмитрий Игоревич». Фамилия + инициалы устойчивы.
-    """
-    parts = [part for part in (full_name or "").replace(".", ". ").split() if part]
-    if not parts:
-        return "", ""
-    initials = "".join(part[0] for part in parts[1:] if part[0].isalpha())
-    return parts[0].lower(), initials.upper()
+    """Оставлено для совместимости: реализация в app.names_ru."""
+    from app.names_ru import name_key as impl
+    return impl(full_name)
 
 
 def plan_changes(conn: sqlite3.Connection, mapping: dict[str, dict],

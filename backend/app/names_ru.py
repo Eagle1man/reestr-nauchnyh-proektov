@@ -81,6 +81,19 @@ def is_cyrillic(name: str | None) -> bool:
     return bool(_CYRILLIC.search(name or ""))
 
 
+def name_key(full_name: str) -> tuple[str, str]:
+    """(фамилия, инициалы) — «Орлов А.С.» → («орлов», «АС»).
+
+    Сравнивать ФИО целиком нельзя: один профиль хранит «Дынник Д. И.»,
+    другой — «Дынник Дмитрий Игоревич». Фамилия + инициалы устойчивы.
+    """
+    parts = [part for part in (full_name or "").replace(".", ". ").split() if part]
+    if not parts:
+        return "", ""
+    initials = "".join(part[0] for part in parts[1:] if part[0].isalpha())
+    return parts[0].lower(), initials.upper()
+
+
 def transliterate_word(word: str) -> str:
     """Латинское слово → кириллица. Регистр сохраняется по первой букве."""
     source = (

@@ -177,8 +177,14 @@ def list_persons(
     page: Annotated[Pagination, Depends()],
     q: str | None = Query(default=None, max_length=200),
     category: str | None = None,
+    employees: bool = Query(default=False),
 ):
-    """Справочник людей для выбора в полях карточки (однократный ввод, FR-03)."""
+    """Справочник людей для выбора в полях карточки (однократный ввод, FR-03).
+
+    ``employees=true`` — только подтверждённые сотрудники из официального
+    списка НПР. Так выбор руководителя не забивается внешними соавторами
+    публикаций (их в реестре больше тысячи).
+    """
     where = ["archived_at IS NULL"]
     params: list = []
     if q:
@@ -187,6 +193,8 @@ def list_persons(
     if category:
         where.append("category = ?")
         params.append(category)
+    if employees:
+        where.append("employee_source IS NOT NULL")
     params.extend([page.limit, page.offset])
     rows = query(
         f"SELECT id, full_name, work_place, position, academic_degree,"
