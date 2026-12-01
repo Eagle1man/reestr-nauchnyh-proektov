@@ -36,6 +36,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from app.config import settings  # noqa: E402
+from app.names_ru import localize_name, normalize_work_place  # noqa: E402
 
 DEFAULT_ORG = "3516"
 ORG_MARKERS = ("южный университет", "иубип", "iubip")
@@ -210,6 +211,14 @@ def find_person(conn: sqlite3.Connection, author: dict) -> str | None:
     ).fetchone()
     if row:
         return row["id"]
+    alias = localize_name(author["full_name"])
+    if alias:
+        row = conn.execute(
+            "SELECT id FROM persons WHERE archived_at IS NULL AND lower(full_name)=?",
+            (alias.lower(),),
+        ).fetchone()
+        if row:
+            return row["id"]
     last = norm(author["last"])
     if not last:
         return None
@@ -254,11 +263,13 @@ def ensure_person(conn: sqlite3.Connection, author: dict) -> str | None:
     if person_id is None:
         key = author["author_id"] or norm(author["full_name"])
         person_id = stable_id("person", "elibrary:" + key)
+        full_name = localize_name(author["full_name"]) or author["full_name"]
+        work_place = normalize_work_place(author["affiliation"]) or author["affiliation"] or None
         conn.execute(
             "INSERT OR IGNORE INTO persons"
             " (id, full_name, work_place, position, category, created_at, created_by)"
             " VALUES (?,?,?,?,?,?,?)",
-            (person_id, author["full_name"], author["affiliation"] or None,
+            (person_id, full_name, work_place,
              author["about"] or None, author["category"], now(), "elibrary_sio"),
         )
     else:
