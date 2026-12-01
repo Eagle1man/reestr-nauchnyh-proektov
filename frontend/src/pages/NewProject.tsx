@@ -70,7 +70,7 @@ export default function NewProjectPage() {
   useEffect(() => {
     Promise.all([
       api<{ items: Program[] }>('/api/programs?limit=100'),
-      api<{ items: Person[] }>('/api/persons?limit=100&employees=1'),
+      api<{ items: Person[] }>('/api/persons?limit=300&employees=1'),
       api<Taxonomy>('/api/projects/taxonomy'),
     ])
       .then(([p, people, tax]) => {

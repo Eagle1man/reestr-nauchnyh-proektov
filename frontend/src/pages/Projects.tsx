@@ -46,7 +46,7 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     void api<{ items: Program[] }>('/api/programs?limit=100').then((r) => setPrograms(r.items));
-    void api<{ items: Person[] }>('/api/persons?limit=100&employees=1').then((r) => setPersons(r.items));
+    void api<{ items: Person[] }>('/api/persons?limit=300&employees=1').then((r) => setPersons(r.items));
     void api<Taxonomy>('/api/projects/taxonomy').then(setTaxonomy).catch(() => undefined);
   }, []);
 
