@@ -27,7 +27,7 @@ import re
 from pathlib import Path
 
 UNIVERSITY = "Южный университет (ИУБиП)"
-DEFAULT_MAP_PATH = Path(__file__).resolve().parent.parent / "data" / "persons_ru_names.csv"
+DEFAULT_MAP_PATH = Path(__file__).resolve().parent.parent / "reference" / "persons_ru_names.csv"
 
 _MAP_CACHE: dict[str, dict] | None = None
 

@@ -8,7 +8,7 @@
 
 Что делает скрипт:
 
-1. Берёт справочник ``backend/data/persons_ru_names.csv`` (сверен вручную;
+1. Берёт справочник ``backend/reference/persons_ru_names.csv`` (сверен вручную;
    для 24 человек приоритет — написание из уже загруженных публикаций).
 2. Если в базе уже есть активный человек с тем же ФИО по-русски — это дубль:
    все ссылки (авторство публикаций, AuthorID, показатели, участие в проектах)
@@ -46,7 +46,7 @@ if str(BACKEND) not in sys.path:
 
 from app.names_ru import has_latin, is_latin_only, load_name_map, normalize_work_place  # noqa: E402
 
-DEFAULT_MAP = BACKEND / "data" / "persons_ru_names.csv"
+DEFAULT_MAP = BACKEND / "reference" / "persons_ru_names.csv"
 
 # Таблицы, где person_id — ссылка на профиль. Порядок важен: сначала
 # «дочерние» связи, потом сам профиль.
@@ -229,7 +229,7 @@ def apply_changes(conn: sqlite3.Connection, plan: list[dict], actor: str) -> dic
                          "publication_overlap": item["overlap"],
                          "source": item["source"], "confidence": item["confidence"]},
                         ensure_ascii=False),
-             "Русификация ФИО персон: справочник backend/data/persons_ru_names.csv"),
+             "Русификация ФИО персон: справочник backend/reference/persons_ru_names.csv"),
         )
         counts[item["action"]] += 1
     return counts
