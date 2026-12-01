@@ -257,10 +257,10 @@ def add_missing_persons(conn: sqlite3.Connection, additions: list[dict], actor: 
         person_id = str(uuid.uuid4())
         conn.execute(
             "INSERT INTO persons (id, full_name, work_place, position, category,"
-            " created_at, created_by) VALUES (?,?,?,?,?,?,?)",
+            " created_at, created_by, employee_source) VALUES (?,?,?,?,?,?,?,?)",
             (person_id, full_name, item.get("work_place") or None,
              item.get("position") or None, item.get("category") or "staff",
-             now_iso(), actor),
+             now_iso(), actor, "manual"),
         )
         conn.execute(
             "INSERT INTO audit_events (id, happened_at, user_id, user_login, group_name,"

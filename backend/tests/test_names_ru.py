@@ -64,7 +64,8 @@ SCHEMA = """
 CREATE TABLE persons (
     id TEXT PRIMARY KEY, user_id TEXT UNIQUE, full_name TEXT, work_place TEXT,
     position TEXT, academic_degree TEXT, service_contact TEXT, category TEXT,
-    external_id TEXT, created_at TEXT, created_by TEXT, archived_at TEXT
+    external_id TEXT, created_at TEXT, created_by TEXT, archived_at TEXT,
+    employee_source TEXT
 );
 CREATE TABLE audit_events (
     id TEXT PRIMARY KEY, happened_at TEXT, user_id TEXT, user_login TEXT,
@@ -213,7 +214,8 @@ def test_manual_additions_are_idempotent(tmp_path: Path) -> None:
         assert migration.add_missing_persons(conn, additions, "admin") == 1
     with conn:
         assert migration.add_missing_persons(conn, additions, "admin") == 0
-    assert conn.execute("SELECT COUNT(*) FROM persons WHERE full_name='Орлов Д.И.'").fetchone()[0] == 1
+    row = conn.execute("SELECT * FROM persons WHERE full_name='Орлов Д.И.'").fetchone()
+    assert row["employee_source"] == "manual"
     assert conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0] == 1
 
 
