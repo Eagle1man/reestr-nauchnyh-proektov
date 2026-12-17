@@ -330,6 +330,7 @@ export default function RegisterPage() {
             >
               <input
                 type="tel"
+                style={{ width: '100%' }}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 autoComplete="tel"
