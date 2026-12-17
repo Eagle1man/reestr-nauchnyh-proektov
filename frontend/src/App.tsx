@@ -13,6 +13,7 @@ import LoginPage from './pages/Login';
 import ManuscriptsPage from './pages/Manuscripts';
 import NewProjectPage from './pages/NewProject';
 import ProfilePage from './pages/Profile';
+import RegisterPage from './pages/Register';
 import ProjectDetailPage from './pages/ProjectDetail';
 import PublicationSourcesPage from './pages/PublicationSources';
 import ReviewDetailPage from './pages/ReviewDetail';
@@ -107,6 +108,7 @@ export default function App() {
       <Route path="/public" element={<PublicPage />} />
 
       <Route path="/login" element={<LoginGate />} />
+      <Route path="/register" element={<RegisterPage />} />
 
       {/* Закрытая рабочая зона */}
       <Route element={<Protected />}>

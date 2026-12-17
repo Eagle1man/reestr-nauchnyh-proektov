@@ -7,7 +7,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+import re
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -15,13 +16,14 @@ from pydantic import BaseModel, Field
 from .. import audit
 from ..access import matrix_for
 from ..config import settings
-from ..db import execute, query, query_one, scalar
+from ..db import execute, query, query_one, scalar, transaction
+from ..names_ru import name_key
 from ..security import (
     create_session, destroy_session, failed_count, grant_role, hash_password,
     ip_lock_remaining, lockout_remaining, password_problems, register_attempt,
     revoke_role, user_roles, verify_password,
 )
-from ..utils import now_iso
+from ..utils import new_id, now_iso
 from .deps import CurrentActor
 
 router = APIRouter(prefix="/api/auth", tags=["Авторизация"])
@@ -200,3 +202,193 @@ def change_password(body: ChangePasswordBody, actor: CurrentActor):
     audit.record(group_name=audit.GROUP_AUTH, object_type="user", action="Смена пароля",
                  user_id=actor.id, user_login=actor.login)
     return {"ok": True}
+
+# ---------------------------------------------------------------------------
+#  Самостоятельная регистрация (мероприятие 18.12.2026)
+# ---------------------------------------------------------------------------
+
+LOGIN_RE = re.compile(r"^[a-z0-9._-]{3,40}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+ALLOWED_PERSON_ROLES = {"teacher", "researcher"}
+ALLOWED_DEGREES = {"none", "candidate", "doctor"}
+ALLOWED_TITLES = {"none", "docent", "professor"}
+SELF_REGISTRATION = "self_registration"
+DEFAULT_WORK_PLACE = "Южный университет (ИУБиП)"
+
+
+class RegisterBody(BaseModel):
+    full_name: str = Field(min_length=1, max_length=300)
+    position: str = Field(min_length=1, max_length=300)
+    department: str = Field(min_length=1, max_length=300)
+    person_role: Literal["teacher", "researcher"]
+    academic_degree: Literal["none", "candidate", "doctor"]
+    academic_title: Literal["none", "docent", "professor"]
+    email: str = Field(min_length=3, max_length=320)
+    phone: str = Field(min_length=1, max_length=50)
+    login: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=400)
+
+
+def _clean_text(value: str) -> str:
+    return " ".join((value or "").strip().split())
+
+
+def _normalize_phone(value: str) -> str:
+    return (value or "").strip()
+
+
+def _phone_digits(phone: str) -> str:
+    return re.sub(r"\D", "", phone or "")
+
+
+def _person_has_user(person_id: str) -> bool:
+    row = query_one("SELECT user_id FROM persons WHERE id = ?", (person_id,))
+    if row and row["user_id"]:
+        return True
+    linked = query_one("SELECT id FROM users WHERE person_id = ? LIMIT 1", (person_id,))
+    return linked is not None
+
+
+def _register_validation_error(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
+
+
+@router.post("/register")
+def register(body: RegisterBody, request: Request):
+    ip = request.client.host if request.client else None
+
+    if not settings.registration_enabled:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Регистрация временно закрыта")
+
+    full_name = _clean_text(body.full_name)
+    position = _clean_text(body.position)
+    department = _clean_text(body.department)
+    email = (body.email or "").strip().lower()
+    login = (body.login or "").strip().lower()
+    phone = _normalize_phone(body.phone)
+    person_role = (body.person_role or "").strip().lower()
+    academic_degree = (body.academic_degree or "").strip().lower()
+    academic_title = (body.academic_title or "").strip().lower()
+
+    if len(full_name.split()) < 2:
+        raise _register_validation_error("Укажите фамилию, имя и отчество полностью.")
+    if len(position) < 2:
+        raise _register_validation_error("Укажите должность (не короче 2 символов).")
+    if len(department) < 2:
+        raise _register_validation_error("Укажите подразделение (не короче 2 символов).")
+    if not LOGIN_RE.fullmatch(login):
+        raise _register_validation_error(
+            "Логин должен содержать 3-40 символов: латиница, цифры, точка, дефис или подчёркивание.")
+    if not EMAIL_RE.fullmatch(email):
+        raise _register_validation_error("Укажите корректный контактный e-mail.")
+    digits = _phone_digits(phone)
+    if len(digits) < 10 or len(digits) > 15:
+        raise _register_validation_error("Укажите телефон: 10–15 цифр.")
+    if person_role not in ALLOWED_PERSON_ROLES:
+        raise _register_validation_error("Выберите роль: преподаватель или научный сотрудник.")
+    if academic_degree not in ALLOWED_DEGREES:
+        raise _register_validation_error("Выберите учёную степень из списка.")
+    if academic_title not in ALLOWED_TITLES:
+        raise _register_validation_error("Выберите учёное звание из списка.")
+
+    problems = password_problems(body.password)
+    if problems:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": "Пароль не соответствует требованиям", "problems": problems},
+        )
+
+    with transaction():
+        existing_login = query_one("SELECT id FROM users WHERE lower(login) = ?", (login,))
+        if existing_login:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail="Этот логин уже занят. Выберите другой логин.")
+        existing_email = query_one(
+            "SELECT id FROM users WHERE lower(email) = ?", (email,))
+        if existing_email:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail="Этот e-mail уже используется. Войдите или обратитесь к администратору.")
+
+        target_key = name_key(full_name)
+        candidates = []
+        for row in query("SELECT * FROM persons WHERE archived_at IS NULL"):
+            person = dict(row)
+            if name_key(person.get("full_name") or "") == target_key:
+                candidates.append(person)
+
+        if len(candidates) > 1:
+            person_id = None
+            person_row = None
+        elif len(candidates) == 1:
+            person_row = candidates[0]
+            person_id = person_row["id"]
+            if _person_has_user(person_id):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Для этого сотрудника уже есть учётная запись. Войдите или обратитесь к администратору.")
+        else:
+            person_id = None
+            person_row = None
+
+        now = now_iso()
+        if person_row is not None:
+            execute(
+                """UPDATE persons
+                   SET full_name = ?, position = ?, department = ?, academic_degree = ?,
+                       academic_title = ?, service_contact = ?, phone = ?,
+                       work_place = COALESCE(NULLIF(work_place, ''), ?)
+                   WHERE id = ?""",
+                (full_name, position, department, academic_degree, academic_title,
+                 email, phone, DEFAULT_WORK_PLACE, person_id),
+            )
+        else:
+            person_id = new_id()
+            execute(
+                """INSERT INTO persons (
+                       id, full_name, work_place, position, department, academic_degree,
+                       academic_title, service_contact, phone, category, external_id,
+                       created_at, created_by, employee_source, archived_at, user_id
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'staff', NULL, ?, ?, 'self_registered', NULL, NULL)""",
+                (person_id, full_name, DEFAULT_WORK_PLACE, position, department,
+                 academic_degree, academic_title, email, phone, now, SELF_REGISTRATION),
+            )
+
+        user_id = new_id()
+        execute(
+            """INSERT INTO users (
+                   id, login, email, full_name, password_hash, role, is_active, must_reset,
+                   person_id, created_at, created_by
+               ) VALUES (?, ?, ?, ?, ?, 'employee', 1, 0, ?, ?, ?)""",
+            (user_id, login, email, full_name, hash_password(body.password), person_id,
+             now, SELF_REGISTRATION),
+        )
+        execute("UPDATE persons SET user_id = ? WHERE id = ?", (user_id, person_id))
+        grant_role(user_id, person_role, granted_by=SELF_REGISTRATION)
+
+        audit.record(
+            group_name=audit.GROUP_AUTH,
+            object_type="user",
+            object_id=user_id,
+            action="Самостоятельная регистрация",
+            user_id=user_id,
+            user_login=login,
+            new_value={
+                "login": login,
+                "person_role": person_role,
+                "department": department,
+            },
+            outcome="ok",
+            ip_address=ip,
+        )
+
+        token = create_session(user_id, request.headers.get("user-agent"), ip)
+        user = dict(query_one("SELECT * FROM users WHERE id = ?", (user_id,)))
+        user["person_id"] = person_id
+
+    return {
+        "token": token,
+        "user": public_user(user),
+        "password_min_length": settings.password_min_length,
+        "session_idle_minutes": settings.session_idle_minutes,
+    }

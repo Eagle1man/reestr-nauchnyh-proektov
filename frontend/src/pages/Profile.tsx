@@ -8,6 +8,45 @@ const CATEGORY_TITLES: Record<string, string> = {
   staff: 'работник', student: 'обучающийся', aspirant: 'аспирант',
 };
 
+const ROLE_TITLES: Record<string, string> = {
+  teacher: 'Преподаватель',
+  researcher: 'Научный сотрудник',
+  sysadmin: 'Системный администратор',
+  techadmin: 'Технический администратор',
+  rector: 'Ректор',
+  council: 'Научный совет',
+  prorector: 'Проректор по науке',
+  secretary: 'Секретарь Научного совета',
+  curator: 'Куратор программы',
+};
+
+const DEGREE_TITLES: Record<string, string> = {
+  none: 'Нет',
+  candidate: 'Кандидат наук',
+  doctor: 'Доктор наук',
+};
+
+const ACADEMIC_TITLE_TITLES: Record<string, string> = {
+  none: 'Нет',
+  docent: 'Доцент',
+  professor: 'Профессор',
+};
+
+function formatRoles(roles: string[] | undefined): string {
+  if (!roles || roles.length === 0) return '—';
+  return roles.map((r) => ROLE_TITLES[r] ?? r).join(', ');
+}
+
+function humanDegree(value: string | null | undefined): string | null | undefined {
+  if (!value) return value;
+  return DEGREE_TITLES[value] ?? value;
+}
+
+function humanAcademicTitle(value: string | null | undefined): string | null | undefined {
+  if (!value) return value;
+  return ACADEMIC_TITLE_TITLES[value] ?? value;
+}
+
 export default function ProfilePage() {
   const { user, person, matrix, refresh } = useAuth();
   const [current, setCurrent] = useState('');
@@ -52,7 +91,7 @@ export default function ProfilePage() {
           <Detail items={[
             ['Логин', user?.login],
             ['Служебный адрес', user?.email],
-            ['Роли', matrix?.global_roles.join(', ') || '—'],
+            ['Роли', formatRoles(matrix?.global_roles)],
             ['Доступ к портфелю', matrix?.is_portfolio ? 'да' : 'только свои проекты'],
             ['Импорт данных', matrix?.can_import ? 'да' : 'нет'],
             ['Публикация', matrix?.can_publish ? 'да' : 'нет'],
@@ -72,8 +111,11 @@ export default function ProfilePage() {
             <Detail items={[
               ['Ф. И. О.', person.full_name],
               ['Место работы или обучения', person.work_place],
+              ['Подразделение', person.department],
               ['Должность', person.position],
-              ['Учёная степень', person.academic_degree],
+              ['Учёная степень', humanDegree(person.academic_degree)],
+              ['Учёное звание', humanAcademicTitle(person.academic_title)],
+              ['Телефон', person.phone],
               ['Категория', CATEGORY_TITLES[person.category] ?? person.category],
               ['Участие в проектах', person.projects?.length],
               ['Результаты', person.results?.length],

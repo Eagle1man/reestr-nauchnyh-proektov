@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
-import { auth, getToken, Matrix, Person, setToken, User } from './api';
+import { auth, getToken, Matrix, Person, RegisterPayload, setToken, User } from './api';
 import { Spinner } from './components/ui';
 
 interface AuthState {
@@ -8,6 +8,7 @@ interface AuthState {
   person: Person | null;
   loading: boolean;
   login: (login: string, password: string) => Promise<void>;
+  register: (payload: RegisterPayload) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   hasRole: (...roles: string[]) => boolean;
@@ -77,6 +78,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, []);
 
+  const register = useCallback(async (payload: RegisterPayload) => {
+    const data = await auth.register(payload);
+    setToken(data.token);
+    const me = await auth.me();
+    setUser(me.user);
+    setMatrix(me.matrix);
+    setPerson(me.person);
+    setLoading(false);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await auth.logout();
@@ -107,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Ctx.Provider value={{ user, matrix, person, loading, login, logout, refresh, hasRole, can }}>
+    <Ctx.Provider value={{ user, matrix, person, loading, login, register, logout, refresh, hasRole, can }}>
       {children}
     </Ctx.Provider>
   );

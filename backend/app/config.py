@@ -89,6 +89,9 @@ class Settings:
         )
     )
 
+    # Самостоятельная регистрация (мероприятие 18.12.2026). При false — 403.
+    registration_enabled: bool = env_bool("REGISTRATION_ENABLED", True)
+
     upload_max_bytes: int = env_int("UPLOAD_MAX_BYTES", 20 * 1024 * 1024)
     upload_allowed_extensions: tuple[str, ...] = field(
         default_factory=lambda: tuple(

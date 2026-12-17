@@ -243,6 +243,19 @@ export async function upload<T = unknown>(
   return data as T;
 }
 
+export interface RegisterPayload {
+  full_name: string;
+  position: string;
+  department: string;
+  person_role: 'teacher' | 'researcher';
+  academic_degree: 'none' | 'candidate' | 'doctor';
+  academic_title: 'none' | 'docent' | 'professor';
+  email: string;
+  phone: string;
+  login: string;
+  password: string;
+}
+
 export const auth = {
   login: (login: string, password: string) =>
     api<{ token: string; user: User; password_min_length: number }>('/api/auth/login', {
@@ -250,6 +263,11 @@ export const auth = {
       body: { login, password },
       anonymous: true,
     }),
+  register: (body: RegisterPayload) =>
+    api<{ token: string; user: User; password_min_length: number; session_idle_minutes?: number }>(
+      '/api/auth/register',
+      { method: 'POST', body, anonymous: true },
+    ),
   logout: () => api('/api/auth/logout', { method: 'POST' }),
   // Предел ожидания: иначе экран «Проверка учётной записи…» мог остаться
   // навсегда, если /api/auth/me не ответил.
@@ -293,7 +311,10 @@ export interface Person {
   full_name: string;
   work_place?: string | null;
   position?: string | null;
+  department?: string | null;
+  phone?: string | null;
   academic_degree?: string | null;
+  academic_title?: string | null;
   service_contact?: string | null;
   category: 'staff' | 'student' | 'aspirant';
   projects?: { id: string; code: string; title: string; role: string }[];

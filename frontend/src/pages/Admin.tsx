@@ -13,6 +13,8 @@ interface AdminUser {
 }
 
 const ROLE_TITLES: Record<string, string> = {
+  teacher: 'Преподаватель',
+  researcher: 'Научный сотрудник',
   sysadmin: 'Системный администратор',
   techadmin: 'Технический администратор',
   rector: 'Ректор',

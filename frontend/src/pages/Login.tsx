@@ -95,9 +95,17 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <button className="btn" type="submit" disabled={busy}>
-            {busy ? 'Проверка…' : 'Войти'}
-          </button>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn" type="submit" disabled={busy}>
+              {busy ? 'Проверка…' : 'Войти'}
+            </button>
+            <Link to="/register" style={{ fontWeight: 600 }}>
+              Зарегистрироваться
+            </Link>
+          </div>
+          <p className="field__hint" style={{ marginTop: 10, marginBottom: 0 }}>
+            Регистрация для преподавателей и научных сотрудников — без кода приглашения.
+          </p>
         </form>
       </div>
 
