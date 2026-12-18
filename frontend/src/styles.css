@@ -148,9 +148,16 @@ tbody tr:hover { background: #f6f9fc; }
 .field__label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 3px; }
 .field__hint { font-size: 12px; color: var(--c-muted); margin-top: 3px; }
 .field__code { font-weight: 400; color: var(--c-muted); font-size: 12px; }
+.field__error { font-size: 12px; color: var(--c-danger); margin-top: 4px; font-weight: 500; }
+.field--invalid input, .field--invalid select, .field--invalid textarea {
+  border-color: var(--c-danger);
+  background: #fffafa;
+}
+.pw-checks { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--c-muted); }
+.pw-check--ok { color: var(--c-ok); }
 
 input[type='text'], input[type='password'], input[type='date'], input[type='number'],
-input[type='email'], input[type='search'], select, textarea {
+input[type='email'], input[type='search'], input[type='tel'], select, textarea {
   width: 100%;
   padding: 7px 9px;
   border: 1px solid var(--c-border);

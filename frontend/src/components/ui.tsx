@@ -93,20 +93,22 @@ export function Stat({ value, label, tone = '' }: {
   );
 }
 
-export function Field({ label, code, required, hint, children }: {
+export function Field({ label, code, required, hint, error, children }: {
   label: string;
   code?: string;
   required?: boolean;
   hint?: string;
+  error?: string | null;
   children: ReactNode;
 }) {
   return (
-    <div className="field">
+    <div className={`field${error ? ' field--invalid' : ''}`}>
       <label className={`field__label ${required ? 'req' : ''}`}>
         {label}
         {code && <span className="field__code"> · {code}</span>}
       </label>
       {children}
+      {error && <div className="field__error" role="alert">{error}</div>}
       {hint && <div className="field__hint">{hint}</div>}
     </div>
   );

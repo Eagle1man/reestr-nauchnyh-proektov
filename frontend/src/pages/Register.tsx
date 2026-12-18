@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { RegisterPayload } from '../api';
@@ -56,12 +56,28 @@ function suggestLogin(fullName: string): string {
 
 function validatePassword(password: string): string | null {
   if (password.length < 12) return 'Пароль должен быть не короче 12 символов.';
-  if (!/[a-zа-я]/.test(password)) return 'Добавьте строчную букву.';
+  if (!/[a-zа-яё]/.test(password)) return 'Добавьте строчную букву.';
   if (!/[A-ZА-ЯЁ]/.test(password)) return 'Добавьте прописную букву.';
   if (!/\d/.test(password)) return 'Добавьте цифру.';
   if (!/[^A-Za-zА-Яа-яЁё0-9\s]/.test(password)) return 'Добавьте спецсимвол (например !, ?, #, _).';
   return null;
 }
+
+const PASSWORD_RULES: { label: string; ok: (value: string) => boolean }[] = [
+  { label: '12+ символов', ok: (v) => v.length >= 12 },
+  { label: 'строчная буква', ok: (v) => /[a-zа-яё]/.test(v) },
+  { label: 'прописная буква', ok: (v) => /[A-ZА-ЯЁ]/.test(v) },
+  { label: 'цифра', ok: (v) => /\d/.test(v) },
+  { label: 'спецсимвол (!, ?, #, _)', ok: (v) => /[^A-Za-zА-Яа-яЁё0-9\s]/.test(v) },
+];
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+type FieldKey =
+  | 'fullName' | 'position' | 'department' | 'email'
+  | 'phone' | 'login' | 'password' | 'password2';
+
+type FieldErrors = Partial<Record<FieldKey, string>>;
 
 function loginLooksValid(login: string): boolean {
   return /^[A-Za-z0-9._-]{3,40}$/.test(login);
@@ -85,9 +101,16 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
   const [error, setError] = useState<unknown>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
 
   const loginSuggestion = useMemo(() => suggestLogin(fullName), [fullName]);
+
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error]);
 
   if (user) return <Navigate to="/" replace />;
 
@@ -95,22 +118,33 @@ export default function RegisterPage() {
     ? departmentOther.trim()
     : departmentChoice.trim();
 
+  function clearFieldError(key: FieldKey) {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    if (error) setError(null);
+  }
+
   function onFullNameChange(value: string) {
     setFullName(value);
+    clearFieldError('fullName');
     if (!loginTouched) {
       setLogin(suggestLogin(value));
+      clearFieldError('login');
     }
   }
 
   function onLoginChange(value: string) {
     setLoginTouched(true);
     setLogin(value);
+    clearFieldError('login');
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-
+  function validateForm(): FieldErrors {
+    const errs: FieldErrors = {};
     const trimmedName = fullName.trim();
     const trimmedPosition = position.trim();
     const trimmedEmail = email.trim();
@@ -118,49 +152,90 @@ export default function RegisterPage() {
     const trimmedLogin = login.trim();
 
     if (!trimmedName) {
-      setError(new Error('Укажите ФИО полностью.'));
-      return;
+      errs.fullName = 'Укажите ФИО полностью.';
+    } else if (trimmedName.split(/\s+/).length < 2) {
+      errs.fullName = 'Укажите фамилию и имя (лучше полностью, с отчеством).';
     }
+
     if (!trimmedPosition) {
-      setError(new Error('Укажите должность.'));
-      return;
+      errs.position = 'Укажите должность.';
+    } else if (trimmedPosition.length < 2) {
+      errs.position = 'Укажите должность (не короче 2 символов).';
     }
-    if (!effectiveDepartment) {
-      setError(new Error('Выберите подразделение или укажите его вручную.'));
-      return;
+
+    if (!departmentChoice) {
+      errs.department = 'Выберите подразделение из списка.';
+    } else if (departmentChoice === DEPARTMENT_OTHER && departmentOther.trim().length < 2) {
+      errs.department = 'Напишите название подразделения (не короче 2 символов).';
     }
+
     if (!trimmedEmail) {
-      setError(new Error('Укажите контактный e-mail.'));
-      return;
+      errs.email = 'Укажите контактный e-mail.';
+    } else if (!EMAIL_RE.test(trimmedEmail)) {
+      errs.email = 'Проверьте e-mail: пример ivanov@iubip.ru.';
     }
+
     if (!trimmedPhone) {
-      setError(new Error('Укажите телефон.'));
-      return;
+      errs.phone = 'Укажите телефон.';
+    } else {
+      const digits = trimmedPhone.replace(/\D/g, '');
+      if (digits.length < 10 || digits.length > 15) {
+        errs.phone = 'Телефон должен содержать 10–15 цифр. Пример: +7 900 000-00-00.';
+      }
     }
+
     if (!loginLooksValid(trimmedLogin)) {
-      setError(new Error('Логин должен быть длиной 3–40 символов и содержать только латиницу, цифры, точку, подчёркивание или дефис.'));
-      return;
+      errs.login = 'Логин: 3–40 символов, латиница, цифры, точка, подчёркивание или дефис.';
     }
-    const passwordProblem = validatePassword(password);
-    if (passwordProblem) {
-      setError(new Error(passwordProblem));
-      return;
+
+    if (!password) {
+      errs.password = 'Придумайте пароль.';
+    } else {
+      const passwordProblem = validatePassword(password);
+      if (passwordProblem) errs.password = passwordProblem;
     }
-    if (password !== password2) {
-      setError(new Error('Пароль и подтверждение пароля не совпадают.'));
+
+    if (!password2) {
+      errs.password2 = 'Повторите пароль.';
+    } else if (password2 !== password) {
+      errs.password2 = 'Пароли не совпадают.';
+    }
+
+    return errs;
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+
+    const errs = validateForm();
+    setFieldErrors(errs);
+    const firstKey = (Object.keys(errs) as FieldKey[]).find((key) => errs[key]);
+    if (firstKey) {
+      // Показываем ошибки и прокручиваем к первому проблемному полю: иначе
+      // на длинной форме сообщение об ошибке оставалось за пределами экрана.
+      requestAnimationFrame(() => {
+        const target = firstKey === 'department' && departmentChoice === DEPARTMENT_OTHER
+          ? 'departmentOther'
+          : firstKey;
+        const el = formRef.current?.querySelector<HTMLElement>(`[data-field="${target}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el?.focus({ preventScroll: true });
+      });
       return;
     }
 
     const payload: RegisterPayload = {
-      full_name: trimmedName,
-      position: trimmedPosition,
+      full_name: fullName.trim(),
+      position: position.trim(),
       department: effectiveDepartment,
       person_role: personRole,
       academic_degree: academicDegree,
       academic_title: academicTitle,
-      email: trimmedEmail,
-      phone: trimmedPhone,
-      login: trimmedLogin,
+      email: email.trim(),
+      phone: phone.trim(),
+      login: login.trim(),
       password,
     };
 
@@ -175,6 +250,8 @@ export default function RegisterPage() {
     }
   }
 
+  const errorCount = (Object.keys(fieldErrors) as FieldKey[]).filter((key) => fieldErrors[key]).length;
+
   return (
     <div style={{ maxWidth: 720, margin: '32px auto', padding: '0 16px' }}>
       <div className="card">
@@ -183,19 +260,20 @@ export default function RegisterPage() {
           Для преподавателей и научных сотрудников ИУБиП. После регистрации вы сразу попадёте в личный кабинет.
         </p>
 
-        <ErrorAlert error={error} />
-
-        <form onSubmit={submit} noValidate>
+        <form ref={formRef} onSubmit={submit} noValidate>
           <Field
             label="ФИО"
             required
             hint="Укажите фамилию, имя и отчество полностью, как в документах. Пример: Иванов Иван Иванович."
+            error={fieldErrors.fullName}
           >
             <input
               type="text"
               value={fullName}
               onChange={(e) => onFullNameChange(e.target.value)}
               autoComplete="name"
+              data-field="fullName"
+              aria-invalid={fieldErrors.fullName ? true : undefined}
               required
               disabled={busy}
               placeholder="Иванов Иван Иванович"
@@ -207,12 +285,15 @@ export default function RegisterPage() {
               label="Должность"
               required
               hint="Ваша должность в вузе. Пример: старший преподаватель, доцент, научный сотрудник."
+              error={fieldErrors.position}
             >
               <input
                 type="text"
                 value={position}
-                onChange={(e) => setPosition(e.target.value)}
+                onChange={(e) => { setPosition(e.target.value); clearFieldError('position'); }}
                 autoComplete="organization-title"
+                data-field="position"
+                aria-invalid={fieldErrors.position ? true : undefined}
                 required
                 disabled={busy}
                 placeholder="Старший преподаватель"
@@ -240,10 +321,13 @@ export default function RegisterPage() {
             label="Подразделение"
             required
             hint="Выберите ваше подразделение из списка. Если его нет — выберите «Другое» и впишите название."
+            error={departmentChoice === DEPARTMENT_OTHER ? undefined : fieldErrors.department}
           >
             <select
               value={departmentChoice}
-              onChange={(e) => setDepartmentChoice(e.target.value)}
+              onChange={(e) => { setDepartmentChoice(e.target.value); clearFieldError('department'); }}
+              data-field="departmentChoice"
+              aria-invalid={fieldErrors.department ? true : undefined}
               required
               disabled={busy}
             >
@@ -260,11 +344,14 @@ export default function RegisterPage() {
               label="Ваше подразделение (вручную)"
               required
               hint="Напишите полное название подразделения или вуза."
+              error={fieldErrors.department}
             >
               <input
                 type="text"
                 value={departmentOther}
-                onChange={(e) => setDepartmentOther(e.target.value)}
+                onChange={(e) => { setDepartmentOther(e.target.value); clearFieldError('department'); }}
+                data-field="departmentOther"
+                aria-invalid={fieldErrors.department ? true : undefined}
                 required
                 disabled={busy}
                 placeholder="Название подразделения"
@@ -311,12 +398,15 @@ export default function RegisterPage() {
               label="Контактный e-mail"
               required
               hint="Рабочая или личная почта для связи. Пример: ivanov@iubip.ru."
+              error={fieldErrors.email}
             >
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); clearFieldError('email'); }}
                 autoComplete="email"
+                data-field="email"
+                aria-invalid={fieldErrors.email ? true : undefined}
                 required
                 disabled={busy}
                 placeholder="ivanov@iubip.ru"
@@ -327,13 +417,16 @@ export default function RegisterPage() {
               label="Телефон"
               required
               hint="Номер телефона для связи. Пример: +7 900 000-00-00."
+              error={fieldErrors.phone}
             >
               <input
                 type="tel"
                 style={{ width: '100%' }}
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => { setPhone(e.target.value); clearFieldError('phone'); }}
                 autoComplete="tel"
+                data-field="phone"
+                aria-invalid={fieldErrors.phone ? true : undefined}
                 required
                 disabled={busy}
                 placeholder="+7 900 000-00-00"
@@ -345,12 +438,15 @@ export default function RegisterPage() {
             label="Логин"
             required
             hint="Латиница, цифры, точка, подчёркивание или дефис; 3–40 символов. Логин можно изменить."
+            error={fieldErrors.login}
           >
             <input
               type="text"
               value={login}
               onChange={(e) => onLoginChange(e.target.value)}
               autoComplete="username"
+              data-field="login"
+              aria-invalid={fieldErrors.login ? true : undefined}
               required
               disabled={busy}
               placeholder={loginSuggestion || 'ivanov.ii'}
@@ -367,12 +463,15 @@ export default function RegisterPage() {
               label="Пароль"
               required
               hint="Не менее 12 символов: строчные и прописные буквы, цифры, спецсимволы."
+              error={fieldErrors.password}
             >
               <input
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => { setPassword(e.target.value); clearFieldError('password'); clearFieldError('password2'); }}
                 autoComplete="new-password"
+                data-field="password"
+                aria-invalid={fieldErrors.password ? true : undefined}
                 required
                 disabled={busy}
               />
@@ -382,16 +481,35 @@ export default function RegisterPage() {
               label="Подтверждение пароля"
               required
               hint="Введите тот же пароль ещё раз, чтобы исключить опечатку."
+              error={fieldErrors.password2}
             >
               <input
                 type="password"
                 value={password2}
-                onChange={(e) => setPassword2(e.target.value)}
+                onChange={(e) => { setPassword2(e.target.value); clearFieldError('password2'); }}
                 autoComplete="new-password"
+                data-field="password2"
+                aria-invalid={fieldErrors.password2 ? true : undefined}
                 required
                 disabled={busy}
               />
             </Field>
+          </div>
+          <div className="pw-checks" aria-live="polite">
+            {PASSWORD_RULES.map((rule) => (
+              <span key={rule.label} className={rule.ok(password) ? 'pw-check--ok' : undefined}>
+                {rule.ok(password) ? '✓' : '•'} {rule.label}
+              </span>
+            ))}
+          </div>
+
+          {errorCount > 0 && !error && (
+            <div className="alert alert--error" role="alert" style={{ marginTop: 12 }}>
+              Форма пока не отправлена: проверьте выделенные поля ({errorCount}).
+            </div>
+          )}
+          <div ref={errorRef} style={{ marginTop: 12 }}>
+            <ErrorAlert error={error} />
           </div>
 
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
